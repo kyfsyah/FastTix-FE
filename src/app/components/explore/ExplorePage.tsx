@@ -250,18 +250,35 @@ function resolveCategory(rawStr?: string | null): string {
 export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   const searchParams = useSearchParams();
 
-  // Immediately resolve initial category so first render has it selected
-  const defaultCategory = resolveCategory(
-    initialCategory || searchParams.get("category")
+  // Immediately resolve URL/initial category so first render has it selected
+  const resolvedUrlCategory = resolveCategory(
+    searchParams.get("category") || initialCategory
   );
 
   const [filter, setFilter] = useState<FilterState>(() => ({
     ...INITIAL_FILTER,
-    category: defaultCategory,
+    category: resolvedUrlCategory,
   }));
+  const [prevUrlCategory, setPrevUrlCategory] = useState(resolvedUrlCategory);
   const [categoriesList, setCategoriesList] = useState<string[]>(CATEGORIES);
   const [events, setEvents] = useState<EventItem[]>(INITIAL_EXPLORE_EVENTS);
   const [loading, setLoading] = useState(false);
+
+  const PAGE_SIZE = 8;
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  // Sync category filter when URL query parameter changes (without setState inside useEffect)
+  if (resolvedUrlCategory !== prevUrlCategory) {
+    setPrevUrlCategory(resolvedUrlCategory);
+    if (resolvedUrlCategory !== "All Categories") {
+      setFilter((prev) =>
+        prev.category !== resolvedUrlCategory
+          ? { ...prev, category: resolvedUrlCategory }
+          : prev
+      );
+      setVisibleCount(PAGE_SIZE);
+    }
+  }
 
   // Fetch dynamic categories from Backend Event Category API
   useEffect(() => {
@@ -284,25 +301,6 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
       isMounted = false;
     };
   }, []);
-
-  // Sync category filter from URL query parameter (e.g. /explore?category=Music)
-  useEffect(() => {
-    const catParam = searchParams.get("category") || initialCategory;
-    if (catParam) {
-      const resolved = resolveCategory(catParam);
-      if (resolved !== "All Categories") {
-        setFilter((prev) => {
-          if (prev.category !== resolved) {
-            return {
-              ...prev,
-              category: resolved,
-            };
-          }
-          return prev;
-        });
-      }
-    }
-  }, [searchParams, initialCategory]);
 
   // Fetch backend events and merge with explore collection
   useEffect(() => {
@@ -363,8 +361,14 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
     };
   }, []);
 
+  const handleFilterChange = (newFilter: FilterState) => {
+    setFilter(newFilter);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleReset = () => {
     setFilter(INITIAL_FILTER);
+    setVisibleCount(PAGE_SIZE);
   };
 
   // Filter & Sort Logic
@@ -438,14 +442,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   }, [events, filter]);
 
   // Progressive scroll-based rendering (Pinterest-style infinite scroll)
-  const PAGE_SIZE = 8;
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const loadMoreRef = useRef<HTMLDivElement>(null);
-
-  // Reset visible items whenever filter changes
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [filter]);
 
   const hasMore = visibleCount < filteredEvents.length;
 
@@ -476,7 +473,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
       {/* Filter & Sort Controls */}
       <ExploreFilter
         filter={filter}
-        onFilterChange={setFilter}
+        onFilterChange={handleFilterChange}
         onReset={handleReset}
         categories={categoriesList}
       />
