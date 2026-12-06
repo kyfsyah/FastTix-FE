@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { categoryService } from "@/lib/category";
-import { eventService } from "@/lib/event";
+import { categoryService, EventCategory } from "@/lib/category";
+import { BackendEvent, eventService } from "@/lib/event";
 
 interface HomeEventItem {
   id: number;
@@ -225,6 +225,8 @@ export default function EventSection() {
   const [rekomendasiEvents, setRekomendasiEvents] = useState<HomeEventItem[]>(INITIAL_REKOMENDASI_EVENTS);
   const [eventTerdekat, setEventTerdekat] = useState<HomeEventItem[]>(INITIAL_TERDEKAT_EVENTS);
   const [categories, setCategories] = useState(INITIAL_CATEGORIES);
+  const lastEventSigRef = useRef<string>("");
+  const lastCategorySigRef = useRef<string>("");
 
   // Progressive scroll-based rendering for Upcoming Events (4 cards per scroll batch)
   const UPCOMING_BATCH = 4;
@@ -270,73 +272,100 @@ export default function EventSection() {
     return () => window.removeEventListener("resize", updateVisibleCards);
   }, []);
 
-  // Fetch real backend events and prepend them to the lists while keeping all dummy data
+  // SWR sync: hydrate from cache immediately, fetch events & categories in parallel,
+  // and only update state when backend data actually changed.
   useEffect(() => {
     let isMounted = true;
-    const fetchBackendEvents = async () => {
+
+    const applyEventsIfChanged = (beEvents: BackendEvent[]) => {
+      if (!isMounted || beEvents.length === 0) return;
+      const sig = eventService.getSignature(beEvents);
+      if (sig === lastEventSigRef.current) return;
+      lastEventSigRef.current = sig;
+
+      const mappedBE: HomeEventItem[] = beEvents.map((item) => {
+        const dateObj = new Date(item.tanggal_mulai);
+        const formattedDate = !isNaN(dateObj.getTime())
+          ? dateObj.toLocaleDateString("id-ID", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })
+          : item.tanggal_mulai;
+
+        return {
+          id: item.id,
+          title: item.nama_konser,
+          date: formattedDate,
+          price: "Rp35.000",
+          organizer:
+            item.organizer?.nama_organizer ||
+            item.venue?.nama ||
+            "Official FastTix Partner",
+          avatarBg: "bg-blue-900 text-white",
+          avatarText: (item.nama_konser || "FT").substring(0, 2).toUpperCase(),
+          image: item.foto,
+          isBackend: true,
+        };
+      });
+
+      const beIds = new Set(mappedBE.map((e) => e.id));
+      const safeRekomendasi = INITIAL_REKOMENDASI_EVENTS.map((d) =>
+        beIds.has(d.id) ? { ...d, id: 1000 + d.id } : d
+      );
+      const safeTerdekat = INITIAL_TERDEKAT_EVENTS.map((d) =>
+        beIds.has(d.id) ? { ...d, id: 2000 + d.id } : d
+      );
+
+      setRekomendasiEvents([...mappedBE, ...safeRekomendasi]);
+      setEventTerdekat([...mappedBE, ...safeTerdekat]);
+    };
+
+    const applyCategoriesIfChanged = (beCats: EventCategory[]) => {
+      if (!isMounted || beCats.length === 0) return;
+      const sig = categoryService.getSignature(beCats);
+      if (sig === lastCategorySigRef.current) return;
+      lastCategorySigRef.current = sig;
+
+      const beMapped = beCats.map((c) => ({
+        name: c.nama_kategori,
+        icon: (
+          <svg className="w-6 h-6 text-[#1E52E8]" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M19.44 3.11a1.5 1.5 0 0 0-2.12 0l-4.6 4.6-1.88-.47a2 2 0 0 0-1.9.53l-1.5 1.5a1 1 0 0 0 0 1.41l.7.71-2.83 2.83a3.5 3.5 0 1 0 3.54 3.54l2.83-2.83.71.7a1 1 0 0 0 1.41 0l1.5-1.5a2 2 0 0 0 .53-1.9l-.47-1.88 4.6-4.6a1.5 1.5 0 0 0 0-2.12l-.52-.52ZM8.5 17.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
+          </svg>
+        ),
+      }));
+      const beCatNames = new Set(beMapped.map((b) => b.name.toLowerCase()));
+      const safeExisting = INITIAL_CATEGORIES.filter(
+        (c) => !beCatNames.has(c.name.toLowerCase())
+      );
+      setCategories([...beMapped, ...safeExisting]);
+    };
+
+    const syncHomeData = async () => {
       try {
-        const beEvents = await eventService.getAll();
-        if (beEvents.length > 0 && isMounted) {
-          const mappedBE: HomeEventItem[] = beEvents.map((item) => {
-            const dateObj = new Date(item.tanggal_mulai);
-            const formattedDate = !isNaN(dateObj.getTime())
-              ? dateObj.toLocaleDateString("id-ID", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                })
-              : item.tanggal_mulai;
-
-            return {
-              id: item.id,
-              title: item.nama_konser,
-              date: formattedDate,
-              price: "Rp35.000",
-              organizer:
-                item.organizer?.nama_organizer ||
-                item.venue?.nama ||
-                "Official FastTix Partner",
-              avatarBg: "bg-blue-900 text-white",
-              avatarText: (item.nama_konser || "FT").substring(0, 2).toUpperCase(),
-              image: item.foto,
-              isBackend: true,
-            };
-          });
-
-          // Prepend backend events without removing dummy data
-          const beIds = new Set(mappedBE.map((e) => e.id));
-          const safeRekomendasi = INITIAL_REKOMENDASI_EVENTS.map((d) =>
-            beIds.has(d.id) ? { ...d, id: 1000 + d.id } : d
-          );
-          const safeTerdekat = INITIAL_TERDEKAT_EVENTS.map((d) =>
-            beIds.has(d.id) ? { ...d, id: 2000 + d.id } : d
-          );
-
-          setRekomendasiEvents([...mappedBE, ...safeRekomendasi]);
-          setEventTerdekat([...mappedBE, ...safeTerdekat]);
+        const cachedEvents = await Promise.resolve(eventService.getCached());
+        if (cachedEvents && cachedEvents.length > 0) {
+          applyEventsIfChanged(cachedEvents);
+        }
+        const cachedCats = await Promise.resolve(categoryService.getCached());
+        if (cachedCats && cachedCats.length > 0) {
+          applyCategoriesIfChanged(cachedCats);
         }
 
-        // Fetch dynamic categories from Backend Event Category API
-        const beCats = await categoryService.getAll();
-        if (beCats.length > 0 && isMounted) {
-          const beMapped = beCats.map((c) => ({
-            name: c.nama_kategori,
-            icon: (
-              <svg className="w-6 h-6 text-[#1E52E8]" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M19.44 3.11a1.5 1.5 0 0 0-2.12 0l-4.6 4.6-1.88-.47a2 2 0 0 0-1.9.53l-1.5 1.5a1 1 0 0 0 0 1.41l.7.71-2.83 2.83a3.5 3.5 0 1 0 3.54 3.54l2.83-2.83.71.7a1 1 0 0 0 1.41 0l1.5-1.5a2 2 0 0 0 .53-1.9l-.47-1.88 4.6-4.6a1.5 1.5 0 0 0 0-2.12l-.52-.52ZM8.5 17.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" />
-              </svg>
-            ),
-          }));
-          const beCatNames = new Set(beMapped.map((b) => b.name.toLowerCase()));
-          const safeExisting = INITIAL_CATEGORIES.filter((c) => !beCatNames.has(c.name.toLowerCase()));
-          setCategories([...beMapped, ...safeExisting]);
-        }
+        const [beEvents, beCats] = await Promise.all([
+          eventService.getAll(),
+          categoryService.getAll(),
+        ]);
+
+        applyEventsIfChanged(beEvents);
+        applyCategoriesIfChanged(beCats);
       } catch (err) {
         console.warn("Backend events fetch skipped on Home, retaining dummies:", err);
       }
     };
 
-    fetchBackendEvents();
+    syncHomeData();
     return () => {
       isMounted = false;
     };
