@@ -83,36 +83,177 @@ export interface EventPayload {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api";
 
+const CACHE_TTL_MS = 60_000; // 60 seconds
+const SESSION_CACHE_PREFIX = "fasttix_events_cache_";
+
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+}
+
+const memoryCache = new Map<string, CacheEntry<BackendEvent[]>>();
+const inflightRequests = new Map<string, Promise<BackendEvent[]>>();
+
+function getCacheKey(status?: string): string {
+  return status ? `status:${status.toLowerCase()}` : "all";
+}
+
+function readCacheEntry(key: string): CacheEntry<BackendEvent[]> | null {
+  const mem = memoryCache.get(key);
+  if (mem) return mem;
+
+  if (typeof window !== "undefined") {
+    try {
+      const raw = sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<BackendEvent[]>;
+        if (Array.isArray(parsed?.data) && typeof parsed.timestamp === "number") {
+          memoryCache.set(key, parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  return null;
+}
+
+function writeCacheEntry(key: string, data: BackendEvent[]): void {
+  const entry: CacheEntry<BackendEvent[]> = {
+    data,
+    timestamp: Date.now(),
+  };
+  memoryCache.set(key, entry);
+
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(`${SESSION_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
+
 export const eventService = {
   /**
+   * Computes a lightweight fingerprint to detect whether the event list changed.
+   */
+  getSignature(events: BackendEvent[]): string {
+    return events
+      .map(
+        (e) =>
+          `${e.id}:${e.updated_at || ""}:${e.status}:${e.nama_konser}:${e.tanggal_mulai}:${e.foto || ""}:${e.category_id || ""}`
+      )
+      .join("|");
+  },
+
+  /**
+   * Returns cached public events immediately (even if stale) for instant SWR rendering.
+   */
+  getCached(status?: string): BackendEvent[] | null {
+    const entry = readCacheEntry(getCacheKey(status));
+    return entry ? entry.data : null;
+  },
+
+  /**
+   * Returns true if cached public events exist and are still fresh within TTL.
+   */
+  isCacheFresh(status?: string): boolean {
+    const entry = readCacheEntry(getCacheKey(status));
+    return Boolean(entry && Date.now() - entry.timestamp < CACHE_TTL_MS);
+  },
+
+  /**
+   * Clears all cached public event entries (called automatically after mutations).
+   */
+  clearCache(): void {
+    memoryCache.clear();
+    if (typeof window !== "undefined") {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith(SESSION_CACHE_PREFIX)) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => sessionStorage.removeItem(k));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  },
+
+  /**
    * GET /api/events — Fetch events (optional status query filter).
+   * Public requests use 60s SWR cache + request deduplication unless forceRefresh is set.
    * Pass { authenticated: true } in dashboard views so admin/organizer can also see draft events.
    */
   async getAll(
     status?: string,
-    options?: { authenticated?: boolean; throwOnError?: boolean }
-  ): Promise<BackendEvent[]> {
-    try {
-      const query = status ? `?status=${encodeURIComponent(status)}` : "";
-      const url = `${API_BASE_URL}/events${query}`;
-      const res = options?.authenticated
-        ? await authService.authFetch(url, { cache: "no-store" })
-        : await fetch(url, { cache: "no-store" });
-
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.message || "Gagal mengambil daftar event dari server");
-      }
-
-      const json: EventListResponse = await res.json();
-      return Array.isArray(json.data) ? json.data : [];
-    } catch (err) {
-      if (options?.throwOnError) {
-        throw err;
-      }
-      console.warn("Event API getAll skipped, using fallback data:", err);
-      return [];
+    options?: {
+      authenticated?: boolean;
+      throwOnError?: boolean;
+      forceRefresh?: boolean;
     }
+  ): Promise<BackendEvent[]> {
+    const usePublicCache = !options?.authenticated;
+    const cacheKey = getCacheKey(status);
+
+    if (usePublicCache && !options?.forceRefresh) {
+      const cached = readCacheEntry(cacheKey);
+      if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+        return cached.data;
+      }
+
+      const existing = inflightRequests.get(cacheKey);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const query = status ? `?status=${encodeURIComponent(status)}` : "";
+        const url = `${API_BASE_URL}/events${query}`;
+        const res = options?.authenticated
+          ? await authService.authFetch(url, { cache: "no-store" })
+          : await fetch(url, { cache: "no-store" });
+
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(
+            errBody.message || "Gagal mengambil daftar event dari server"
+          );
+        }
+
+        const json: EventListResponse = await res.json();
+        const result = Array.isArray(json.data) ? json.data : [];
+
+        if (usePublicCache) {
+          writeCacheEntry(cacheKey, result);
+        }
+
+        return result;
+      } catch (err) {
+        if (options?.throwOnError) {
+          throw err;
+        }
+        console.warn("Event API getAll skipped, using fallback data:", err);
+        return readCacheEntry(cacheKey)?.data || [];
+      } finally {
+        if (usePublicCache) {
+          inflightRequests.delete(cacheKey);
+        }
+      }
+    })();
+
+    if (usePublicCache) {
+      inflightRequests.set(cacheKey, fetchPromise);
+    }
+
+    return fetchPromise;
   },
 
   /**
@@ -157,13 +298,17 @@ export const eventService = {
       throw new Error(data.message || "Gagal membuat event");
     }
 
+    this.clearCache();
     return data as EventDetailResponse;
   },
 
   /**
    * PUT /api/events/:id — Update an existing event (Admin or Organizer only).
    */
-  async update(id: number | string, payload: Partial<EventPayload>): Promise<EventDetailResponse> {
+  async update(
+    id: number | string,
+    payload: Partial<EventPayload>
+  ): Promise<EventDetailResponse> {
     const res = await authService.authFetch(`${API_BASE_URL}/events/${id}`, {
       method: "PUT",
       headers: {
@@ -177,6 +322,7 @@ export const eventService = {
       throw new Error(data.message || "Gagal memperbarui event");
     }
 
+    this.clearCache();
     return data as EventDetailResponse;
   },
 
@@ -193,6 +339,7 @@ export const eventService = {
       throw new Error(data.message || "Gagal menghapus event");
     }
 
+    this.clearCache();
     return data;
   },
 };
