@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { User } from "@/lib/auth";
+import { authService, User } from "@/lib/auth";
 
 interface ProfileDropdownProps {
   user: User;
@@ -32,6 +32,7 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
   const displayName = user.nama || user.email.split("@")[0] || "User";
   const displayEmail = user.email || "user@example.com";
   const userInitial = displayName.charAt(0).toUpperCase();
+  const canAccessDashboard = authService.isAdminOrOrganizer(user);
 
   return (
     <div ref={dropdownRef} className="relative">
@@ -70,6 +71,28 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
 
           {/* Menu Items */}
           <div className="space-y-0.5">
+            {canAccessDashboard && (
+              <Link
+                href="/dashboard"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] font-semibold text-[#1D63E8] bg-[#EEF4FF]/70 hover:bg-[#EEF4FF] transition"
+              >
+                <svg
+                  className="w-4 h-4 text-[#1D63E8]"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+                <span>Dashboard</span>
+              </Link>
+            )}
+
             {/* 1. Profil */}
             <Link
               href="#"
