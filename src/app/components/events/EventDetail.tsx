@@ -14,8 +14,6 @@ interface EventDetailProps {
 
 export default function EventDetail({ eventId }: EventDetailProps) {
   const [activeTab, setActiveTab] = useState<"deskripsi" | "syarat">("deskripsi");
-  const [showTicketModal, setShowTicketModal] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [backendEvent, setBackendEvent] = useState<BackendEvent | null>(null);
 
   // Fetch event detail from backend
@@ -29,10 +27,6 @@ export default function EventDetail({ eventId }: EventDetailProps) {
         }
       } catch (err) {
         console.warn("Backend fetch failed, using fallback display data:", err);
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
       }
     };
 
