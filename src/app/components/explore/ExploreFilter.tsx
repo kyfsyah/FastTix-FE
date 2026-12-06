@@ -79,26 +79,25 @@ export default function ExploreFilter({
     filter.price !== "All Prices" ||
     Boolean(filter.sort);
 
-  const [isFilterOpen, setIsFilterOpen] = useState(
+  const hasDrawerFilter =
     filter.category !== "All Categories" ||
     filter.location !== "All Locations" ||
     filter.time !== "All Dates" ||
-    filter.price !== "All Prices"
-  );
+    filter.price !== "All Prices";
+
+  const [isFilterOpen, setIsFilterOpen] = useState(hasDrawerFilter);
+  const [prevHasDrawerFilter, setPrevHasDrawerFilter] =
+    useState(hasDrawerFilter);
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
 
-  // Auto-open filter drawer if any filter becomes active
-  useEffect(() => {
-    if (
-      filter.category !== "All Categories" ||
-      filter.location !== "All Locations" ||
-      filter.time !== "All Dates" ||
-      filter.price !== "All Prices"
-    ) {
+  // Auto-open filter drawer when a filter transitions from inactive to active
+  if (hasDrawerFilter !== prevHasDrawerFilter) {
+    setPrevHasDrawerFilter(hasDrawerFilter);
+    if (hasDrawerFilter) {
       setIsFilterOpen(true);
     }
-  }, [filter.category, filter.location, filter.time, filter.price]);
+  }
 
   // Close sort dropdown when clicked outside
   useEffect(() => {
