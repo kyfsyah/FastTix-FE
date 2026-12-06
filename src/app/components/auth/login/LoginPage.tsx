@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { authService } from "@/lib/auth";
 
@@ -12,13 +11,28 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setEmail("");
+        setPassword("");
+        setError(null);
+        setSuccessMessage(null);
+        setIsLoading(false);
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,8 +56,11 @@ export default function LoginPage() {
         ? "/dashboard"
         : "/";
       setTimeout(() => {
-        router.replace(destination);
-      }, 800);
+        setEmail("");
+        setPassword("");
+        setSuccessMessage(null);
+        window.location.replace(destination);
+      }, 600);
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message);
