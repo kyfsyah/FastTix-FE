@@ -45,7 +45,10 @@ export default function HeroSlider() {
   };
 
   return (
-    <section className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-6 sm:pt-8 pb-3 overflow-hidden">
+    <section
+      className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-6 sm:pt-8 pb-3 overflow-hidden"
+      style={{ contain: "layout paint" }}
+    >
       <div className="relative w-full h-[260px] sm:h-[380px] md:h-[480px] lg:h-[520px] flex items-center justify-center">
         {heroBanners.map((slide, index) => {
           const offset = getRelativeOffset(index);
@@ -90,11 +93,11 @@ export default function HeroSlider() {
                 if (offset === 1 || offset === 2) nextSlide();
               }}
               style={{
-                transform: `translateX(${translateX}) scale(${scale})`,
+                transform: `translate3d(${translateX}, 0, 0) scale(${scale})`,
                 zIndex,
                 opacity,
               }}
-              className={`absolute w-[78%] md:w-[79%] lg:w-[80%] h-full rounded-[24px] sm:rounded-[32px] md:rounded-[38px] transition-all duration-500 ease-out overflow-hidden border ${
+              className={`absolute w-[78%] md:w-[79%] lg:w-[80%] h-full rounded-[24px] sm:rounded-[32px] md:rounded-[38px] transition-[transform,opacity] duration-400 ease-out will-change-transform overflow-hidden border ${
                 offset === 0
                   ? "bg-slate-100 border-slate-200/90 shadow-[0_12px_36px_rgba(15,23,42,0.12)] cursor-default"
                   : "bg-slate-200/90 border-slate-300/80 shadow-md cursor-pointer"
