@@ -74,6 +74,7 @@ function NavbarInner() {
   const handleLogout = async () => {
     await authService.logout();
     setUser(null);
+    window.location.replace("/");
   };
 
   const toggleSearch = () => {
