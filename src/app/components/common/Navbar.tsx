@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { authService, User } from "@/lib/auth";
 import ProfileDropdown from "./ProfileDropdown";
 
-export default function Navbar() {
+function NavbarInner() {
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,7 @@ export default function Navbar() {
             setUser(res.user);
           }
         } catch {
-          authService.logout();
+          authService.clearSession();
           if (isMounted) {
             setUser(null);
           }
@@ -71,8 +71,8 @@ export default function Navbar() {
     };
   }, [searchQuery]);
 
-  const handleLogout = () => {
-    authService.logout();
+  const handleLogout = async () => {
+    await authService.logout();
     setUser(null);
   };
 
@@ -103,8 +103,8 @@ export default function Navbar() {
   };
 
   const isHomeActive = pathname === "/";
-  const isExploreActive = pathname.startsWith("/explore");
-  const isContactActive = pathname.startsWith("/contact-us") || pathname.startsWith("/contact");
+  const isExploreActive = pathname ? pathname.startsWith("/explore") : false;
+  const isContactActive = pathname ? (pathname.startsWith("/contact-us") || pathname.startsWith("/contact")) : false;
 
   return (
     <>
@@ -264,5 +264,17 @@ export default function Navbar() {
         </div>
       </header>
     </>
+  );
+}
+
+export default function Navbar() {
+  return (
+    <Suspense
+      fallback={
+        <div className="w-full bg-[#152D9C] h-[64px]" />
+      }
+    >
+      <NavbarInner />
+    </Suspense>
   );
 }
