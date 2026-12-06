@@ -14,6 +14,7 @@ interface ExploreFilterProps {
   filter: FilterState;
   onFilterChange: (newFilter: FilterState) => void;
   onReset: () => void;
+  categories?: string[];
 }
 
 export const SORT_OPTIONS = [
@@ -42,6 +43,7 @@ export const CATEGORIES = [
   "Sports",
   "Attraction",
   "Talkshow",
+  "Seminar",
   "Workshop",
   "Competition",
 ];
@@ -66,10 +68,37 @@ export default function ExploreFilter({
   filter,
   onFilterChange,
   onReset,
+  categories,
 }: ExploreFilterProps) {
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const availableCategories =
+    categories && categories.length > 0 ? categories : CATEGORIES;
+  const isFiltered =
+    filter.location !== "All Locations" ||
+    filter.category !== "All Categories" ||
+    filter.time !== "All Dates" ||
+    filter.price !== "All Prices" ||
+    Boolean(filter.sort);
+
+  const [isFilterOpen, setIsFilterOpen] = useState(
+    filter.category !== "All Categories" ||
+    filter.location !== "All Locations" ||
+    filter.time !== "All Dates" ||
+    filter.price !== "All Prices"
+  );
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
+
+  // Auto-open filter drawer if any filter becomes active
+  useEffect(() => {
+    if (
+      filter.category !== "All Categories" ||
+      filter.location !== "All Locations" ||
+      filter.time !== "All Dates" ||
+      filter.price !== "All Prices"
+    ) {
+      setIsFilterOpen(true);
+    }
+  }, [filter.category, filter.location, filter.time, filter.price]);
 
   // Close sort dropdown when clicked outside
   useEffect(() => {
@@ -95,13 +124,6 @@ export default function ExploreFilter({
     });
   };
 
-  const isFiltered =
-    filter.location !== "All Locations" ||
-    filter.category !== "All Categories" ||
-    filter.time !== "All Dates" ||
-    filter.price !== "All Prices" ||
-    Boolean(filter.sort);
-
   return (
     <div className="w-full mb-6">
       {/* Top Action Row: Filter button + Reset (left), Sort by (right) */}
@@ -112,14 +134,14 @@ export default function ExploreFilter({
             type="button"
             onClick={() => setIsFilterOpen(!isFilterOpen)}
             className={`flex items-center gap-2 h-[38px] px-4 rounded-xl border text-xs font-semibold transition cursor-pointer shadow-xs ${
-              isFilterOpen
-                ? "bg-white border-blue-500 text-blue-600 shadow-xs"
+              isFilterOpen || isFiltered
+                ? "bg-white border-[#1E52E8] text-[#1E52E8] shadow-xs"
                 : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
             }`}
           >
             {/* Funnel Filter Icon */}
             <svg
-              className={`w-3.5 h-3.5 ${isFilterOpen ? "text-blue-600" : "text-slate-600"}`}
+              className={`w-3.5 h-3.5 ${isFilterOpen || isFiltered ? "text-[#1E52E8]" : "text-slate-600"}`}
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -132,6 +154,9 @@ export default function ExploreFilter({
               />
             </svg>
             <span>Filter</span>
+            {isFiltered && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1E52E8]" />
+            )}
           </button>
 
           {/* Reset Action */}
@@ -243,7 +268,7 @@ export default function ExploreFilter({
                 onChange={(e) => handleSelectChange("category", e.target.value)}
                 className="w-full h-[40px] appearance-none rounded-xl border border-slate-200 bg-white px-3.5 pr-8 text-xs font-medium text-slate-700 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition cursor-pointer shadow-2xs"
               >
-                {CATEGORIES.map((cat) => (
+                {availableCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat === "All Categories" ? "Select Category" : cat}
                   </option>
