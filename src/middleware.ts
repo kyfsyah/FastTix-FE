@@ -109,18 +109,20 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 2. If user is already authenticated and visits login/register, redirect by role
-  if (isAuthenticated && authRoutes.some((route) => pathname.startsWith(route))) {
-    if (accessToken) {
-      const role = await resolveVerifiedRole(accessToken);
-      if (role && dashboardAllowedRoles.has(role)) {
-        return NextResponse.redirect(new URL("/dashboard", request.url));
-      }
+  // 2. Non-dashboard routes: redirect admin, superadmin, or organizer straight to /dashboard
+  if (accessToken) {
+    const role = await resolveVerifiedRole(accessToken);
+    if (role && dashboardAllowedRoles.has(role)) {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
     }
+  }
+
+  // 3. If regular customer is already authenticated and visits login/register, redirect to home
+  if (isAuthenticated && authRoutes.some((route) => pathname.startsWith(route))) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
-  // 3. If user is NOT authenticated and visits a protected customer route, redirect to login
+  // 4. If user is NOT authenticated and visits a protected customer route, redirect to login
   if (!isAuthenticated && protectedRoutes.some((route) => pathname.startsWith(route))) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("redirect", pathname);
