@@ -4,8 +4,8 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import ExploreFilter, { FilterState, CATEGORIES } from "./ExploreFilter";
-import { categoryService } from "@/lib/category";
-import { eventService } from "@/lib/event";
+import { categoryService, EventCategory } from "@/lib/category";
+import { BackendEvent, eventService } from "@/lib/event";
 
 interface EventItem {
   id: number;
@@ -247,6 +247,45 @@ function resolveCategory(rawStr?: string | null): string {
   return matched || "All Categories";
 }
 
+function mapBackendEventsForExplore(beEvents: BackendEvent[]): EventItem[] {
+  const mappedBackend: EventItem[] = beEvents.map((item) => {
+    const dateParsed = new Date(item.tanggal_mulai);
+    const formattedDate = !isNaN(dateParsed.getTime())
+      ? dateParsed.toLocaleDateString("id-ID", {
+          day: "2-digit",
+          month: "long",
+          year: "numeric",
+        })
+      : item.tanggal_mulai;
+
+    return {
+      id: item.id,
+      title: item.nama_konser,
+      date: formattedDate,
+      price: "Rp35.000",
+      priceNumber: 35000,
+      organizer:
+        item.organizer?.nama_organizer ||
+        item.venue?.nama ||
+        "Official FastTix Partner",
+      organizerAvatarBg: "bg-blue-900 text-white",
+      organizerAvatarText: (item.nama_konser || "FT")
+        .substring(0, 2)
+        .toUpperCase(),
+      location: item.venue?.kota || "Yogyakarta",
+      category: item.category?.nama_kategori || "Music",
+      image: item.foto,
+    };
+  });
+
+  // Prepend backend events and retain 100% of dummy events
+  const beIds = new Set(mappedBackend.map((e) => e.id));
+  const preservedDummies = INITIAL_EXPLORE_EVENTS.map((d) =>
+    beIds.has(d.id) ? { ...d, id: 10000 + d.id } : d
+  );
+  return [...mappedBackend, ...preservedDummies];
+}
+
 export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   const searchParams = useSearchParams();
 
@@ -262,7 +301,8 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   const [prevUrlCategory, setPrevUrlCategory] = useState(resolvedUrlCategory);
   const [categoriesList, setCategoriesList] = useState<string[]>(CATEGORIES);
   const [events, setEvents] = useState<EventItem[]>(INITIAL_EXPLORE_EVENTS);
-  const [loading, setLoading] = useState(false);
+  const lastEventSigRef = useRef<string>("");
+  const lastCategorySigRef = useRef<string>("");
 
   const PAGE_SIZE = 8;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -280,82 +320,50 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
     }
   }
 
-  // Fetch dynamic categories from Backend Event Category API
+  // SWR sync: show cached data immediately without skeleton, then revalidate in background
+  // and only re-render if events or categories actually changed.
   useEffect(() => {
     let isMounted = true;
-    const fetchCategories = async () => {
-      try {
-        const beCategories = await categoryService.getAll();
-        if (beCategories.length > 0 && isMounted) {
-          const beNames = beCategories.map((c) => c.nama_kategori);
-          const merged = Array.from(new Set([...CATEGORIES, ...beNames]));
-          setCategoriesList(merged);
-        }
-      } catch (err) {
-        console.warn("Failed loading BE categories, retaining presets:", err);
+
+    const applyEventsIfChanged = (beEvents: BackendEvent[]) => {
+      if (!isMounted || beEvents.length === 0) return;
+      const sig = eventService.getSignature(beEvents);
+      if (sig === lastEventSigRef.current) return;
+      lastEventSigRef.current = sig;
+      setEvents(mapBackendEventsForExplore(beEvents));
+    };
+
+    const applyCategoriesIfChanged = (beCategories: EventCategory[]) => {
+      if (!isMounted || beCategories.length === 0) return;
+      const sig = categoryService.getSignature(beCategories);
+      if (sig === lastCategorySigRef.current) return;
+      lastCategorySigRef.current = sig;
+      const beNames = beCategories.map((c) => c.nama_kategori);
+      setCategoriesList(Array.from(new Set([...CATEGORIES, ...beNames])));
+    };
+
+    const syncData = async () => {
+      // 1. Immediately hydrate from cache if available (0ms, no blocking skeleton)
+      const cachedEvents = await Promise.resolve(eventService.getCached());
+      if (cachedEvents && cachedEvents.length > 0) {
+        applyEventsIfChanged(cachedEvents);
       }
-    };
-
-    fetchCategories();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Fetch backend events and merge with explore collection
-  useEffect(() => {
-    let isMounted = true;
-    const fetchBackendEvents = async () => {
-      try {
-        setLoading(true);
-        const beEvents = await eventService.getAll();
-        if (beEvents.length > 0 && isMounted) {
-          const mappedBackend: EventItem[] = beEvents.map((item) => {
-            const dateParsed = new Date(item.tanggal_mulai);
-            const formattedDate = !isNaN(dateParsed.getTime())
-              ? dateParsed.toLocaleDateString("id-ID", {
-                  day: "2-digit",
-                  month: "long",
-                  year: "numeric",
-                })
-              : item.tanggal_mulai;
-
-            return {
-              id: item.id,
-              title: item.nama_konser,
-              date: formattedDate,
-              price: "Rp35.000",
-              priceNumber: 35000,
-              organizer:
-                item.organizer?.nama_organizer ||
-                item.venue?.nama ||
-                "Official FastTix Partner",
-              organizerAvatarBg: "bg-blue-900 text-white",
-              organizerAvatarText: (item.nama_konser || "FT")
-                .substring(0, 2)
-                .toUpperCase(),
-              location: item.venue?.kota || "Yogyakarta",
-              category: item.category?.nama_kategori || "Music",
-              image: item.foto,
-            };
-          });
-
-          // Prepend backend events and retain 100% of dummy events (no dummy event is removed)
-          const beIds = new Set(mappedBackend.map((e) => e.id));
-          const preservedDummies = INITIAL_EXPLORE_EVENTS.map((d) =>
-            beIds.has(d.id) ? { ...d, id: 10000 + d.id } : d
-          );
-          const merged = [...mappedBackend, ...preservedDummies];
-          setEvents(merged);
-        }
-      } catch (err) {
-        console.warn("Using offline sample events for Explore:", err);
-      } finally {
-        if (isMounted) setLoading(false);
+      const cachedCats = await Promise.resolve(categoryService.getCached());
+      if (cachedCats && cachedCats.length > 0) {
+        applyCategoriesIfChanged(cachedCats);
       }
+
+      // 2. Revalidate in parallel (returns immediately if cache is fresh within 60s)
+      const [freshEvents, freshCats] = await Promise.all([
+        eventService.getAll(),
+        categoryService.getAll(),
+      ]);
+
+      applyEventsIfChanged(freshEvents);
+      applyCategoriesIfChanged(freshCats);
     };
 
-    fetchBackendEvents();
+    syncData();
     return () => {
       isMounted = false;
     };
@@ -447,7 +455,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   const hasMore = visibleCount < filteredEvents.length;
 
   useEffect(() => {
-    if (!hasMore || loading) return;
+    if (!hasMore) return;
     const sentinel = loadMoreRef.current;
     if (!sentinel) return;
 
@@ -464,7 +472,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, loading, visibleCount, filteredEvents.length]);
+  }, [hasMore, visibleCount, filteredEvents.length]);
 
   const displayedEvents = filteredEvents.slice(0, visibleCount);
 
@@ -479,27 +487,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
       />
 
       {/* Events Grid (4 columns matching screenshot) */}
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {[...Array(8)].map((_, i) => (
-            <div
-              key={i}
-              className="bg-white rounded-2xl p-2.5 border border-slate-100 shadow-xs animate-pulse flex flex-col justify-between h-[270px]"
-            >
-              <div>
-                <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-200 mb-3" />
-                <div className="h-4 bg-slate-200 rounded w-3/4 mb-2" />
-                <div className="h-3 bg-slate-100 rounded w-1/2 mb-2" />
-                <div className="h-4 bg-slate-200 rounded w-1/3" />
-              </div>
-              <div className="border-t border-slate-100 pt-2 flex items-center gap-2">
-                <div className="w-6 h-6 rounded-full bg-slate-200" />
-                <div className="h-3 bg-slate-100 rounded w-2/3" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : filteredEvents.length === 0 ? (
+      {filteredEvents.length === 0 ? (
         <div className="w-full py-16 flex flex-col items-center justify-center text-center bg-white rounded-2xl border border-slate-200/80 my-4">
           <svg
             className="w-12 h-12 text-slate-300 mb-3"
