@@ -16,6 +16,12 @@ export interface LoginResponse {
   user: User;
 }
 
+export interface RefreshResponse {
+  message: string;
+  token: string;
+  refresh_token: string;
+}
+
 export interface RegisterResponse {
   message: string;
 }
@@ -43,7 +49,22 @@ export interface ApiError {
 }
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api";
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api";
+
+// Helper to manage cookies for Next.js middleware and SSR
+function setCookie(name: string, value: string, days = 7) {
+  if (typeof document === "undefined") return;
+  const expires = new Date(Date.now() + days * 864e5).toUTCString();
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+}
+
+function deleteCookie(name: string) {
+  if (typeof document === "undefined") return;
+  document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
+}
+
+// Mutex to prevent multiple parallel refresh token calls
+let refreshPromise: Promise<string | null> | null = null;
 
 export const authService = {
   async login(payload: LoginPayload): Promise<LoginResponse> {
@@ -55,20 +76,29 @@ export const authService = {
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      const errorMsg = data.message || "Terjadi kesalahan saat login";
+      const errorMsg =
+        res.status === 429
+          ? data.message || "Terlalu banyak percobaan login. Silakan coba lagi beberapa saat."
+          : data.message || "Terjadi kesalahan saat login";
       throw new Error(errorMsg);
     }
 
-    // Save tokens and user session in localStorage
+    // Save tokens and user profile in localStorage and cookies
     if (typeof window !== "undefined") {
-      if (data.token) localStorage.setItem("access_token", data.token);
-      if (data.refresh_token)
+      if (data.token) {
+        localStorage.setItem("access_token", data.token);
+        setCookie("access_token", data.token, 1); // 1 day
+      }
+      if (data.refresh_token) {
         localStorage.setItem("refresh_token", data.refresh_token);
-      if (data.user)
+        setCookie("refresh_token", data.refresh_token, 7); // 7 days
+      }
+      if (data.user) {
         localStorage.setItem("user_profile", JSON.stringify(data.user));
+      }
     }
 
     return data as LoginResponse;
@@ -83,27 +113,113 @@ export const authService = {
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      const errorMsg = data.message || "Terjadi kesalahan saat registrasi";
+      const errorMsg =
+        res.status === 429
+          ? data.message || "Terlalu banyak permintaan registrasi. Silakan coba lagi nanti."
+          : data.message || "Terjadi kesalahan saat registrasi";
       throw new Error(errorMsg);
     }
 
     return data as RegisterResponse;
   },
 
-  async getProfile(): Promise<ProfileResponse> {
-    const token = this.getToken();
-    if (!token) {
-      throw new Error("Token autentikasi tidak ditemukan");
+  /**
+   * Refreshes the access token using the stored refresh_token.
+   * Handles token rotation and updates both localStorage and cookies.
+   */
+  async refreshToken(): Promise<string | null> {
+    const currentRefreshToken = this.getRefreshToken();
+    if (!currentRefreshToken) {
+      this.clearSession();
+      return null;
     }
 
-    const res = await fetch(`${API_BASE_URL}/profile`, {
+    // If a refresh is already in progress, reuse the existing promise
+    if (refreshPromise) {
+      return refreshPromise;
+    }
+
+    refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/refresh`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ refresh_token: currentRefreshToken }),
+        });
+
+        if (!res.ok) {
+          // Hanya hapus sesi jika backend secara eksplisit menolak refresh token (400/401/403).
+          // Jangan logout paksa user jika terkena rate-limit sementara (429) atau error server (5xx).
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            this.clearSession();
+          }
+          return null;
+        }
+
+        const data: RefreshResponse = await res.json();
+
+        if (data.token) {
+          if (typeof window !== "undefined") {
+            localStorage.setItem("access_token", data.token);
+            setCookie("access_token", data.token, 1);
+
+            if (data.refresh_token) {
+              localStorage.setItem("refresh_token", data.refresh_token);
+              setCookie("refresh_token", data.refresh_token, 7);
+            }
+          }
+          return data.token;
+        }
+
+        this.clearSession();
+        return null;
+      } catch (err) {
+        console.warn("Refresh token request failed:", err);
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+
+    return refreshPromise;
+  },
+
+  /**
+   * Wrapper for fetch that automatically attaches the Bearer token
+   * and handles transparent silent refresh on 401 Unauthorized responses.
+   */
+  async authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+    const token = this.getToken();
+
+    const headers = new Headers(init.headers || {});
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+
+    let response = await fetch(input, { ...init, headers });
+
+    // If 401 Unauthorized, attempt token refresh and retry request
+    if (response.status === 401) {
+      const newToken = await this.refreshToken();
+      if (newToken) {
+        headers.set("Authorization", `Bearer ${newToken}`);
+        response = await fetch(input, { ...init, headers });
+      }
+    }
+
+    return response;
+  },
+
+  async getProfile(): Promise<ProfileResponse> {
+    const res = await this.authFetch(`${API_BASE_URL}/profile`, {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
     });
 
@@ -121,11 +237,37 @@ export const authService = {
     return data as ProfileResponse;
   },
 
-  logout(): void {
+  clearSession(): void {
     if (typeof window !== "undefined") {
       localStorage.removeItem("access_token");
       localStorage.removeItem("refresh_token");
       localStorage.removeItem("user_profile");
+      deleteCookie("access_token");
+      deleteCookie("refresh_token");
+    }
+  },
+
+  /**
+   * Revokes the active refresh_token on the backend (POST /api/logout)
+   * and always clears local session data (localStorage & cookies).
+   */
+  async logout(): Promise<void> {
+    const currentRefreshToken = this.getRefreshToken();
+
+    try {
+      if (currentRefreshToken) {
+        await fetch(`${API_BASE_URL}/logout`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ refresh_token: currentRefreshToken }),
+        });
+      }
+    } catch (err) {
+      console.warn("Logout API request failed, clearing local session:", err);
+    } finally {
+      this.clearSession();
     }
   },
 
@@ -159,5 +301,17 @@ export const authService = {
 
   isAuthenticated(): boolean {
     return !!this.getToken();
+  },
+
+  isGlobalAdmin(user?: User | null): boolean {
+    const target = user ?? this.getUser();
+    const role = target?.role?.trim().toLowerCase() || "";
+    return role === "admin" || role === "superadmin";
+  },
+
+  isAdminOrOrganizer(user?: User | null): boolean {
+    const target = user ?? this.getUser();
+    const role = target?.role?.trim().toLowerCase() || "";
+    return role === "admin" || role === "superadmin" || role === "organizer";
   },
 };
