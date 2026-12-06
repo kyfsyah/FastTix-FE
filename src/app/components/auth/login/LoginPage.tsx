@@ -38,8 +38,11 @@ export default function LoginPage() {
       });
 
       setSuccessMessage(res.message || "Login successful!");
+      const destination = authService.isAdminOrOrganizer(res.user)
+        ? "/dashboard"
+        : "/";
       setTimeout(() => {
-        router.push("/");
+        router.replace(destination);
       }, 800);
     } catch (err: unknown) {
       if (err instanceof Error) {
