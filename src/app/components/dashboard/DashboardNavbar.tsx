@@ -91,7 +91,7 @@ function DashboardNavbarInner({
     setIsDropdownOpen(false);
     await authService.logout();
     setUser(null);
-    router.push("/login");
+    window.location.replace("/login");
   };
 
   const displayName = user?.nama || user?.email?.split("@")[0] || "User";
