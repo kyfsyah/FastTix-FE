@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import ExploreFilter, { FilterState } from "./ExploreFilter";
+import { useSearchParams } from "next/navigation";
+import ExploreFilter, { FilterState, CATEGORIES } from "./ExploreFilter";
+import { categoryService } from "@/lib/category";
+import { eventService } from "@/lib/event";
 
 interface EventItem {
   id: number;
@@ -223,10 +226,83 @@ const INITIAL_FILTER: FilterState = {
   sort: "",
 };
 
-export default function ExplorePage() {
-  const [filter, setFilter] = useState<FilterState>(INITIAL_FILTER);
+interface ExplorePageProps {
+  initialCategory?: string;
+}
+
+function resolveCategory(rawStr?: string | null): string {
+  if (!rawStr) return "All Categories";
+  const raw = rawStr.trim().toLowerCase();
+  let matched = CATEGORIES.find((c) => c.toLowerCase() === raw);
+  if (!matched) {
+    if (raw.includes("musik") || raw.includes("music")) matched = "Music";
+    else if (raw.includes("pameran") || raw.includes("exhibition")) matched = "Exhibition";
+    else if (raw.includes("teater") || raw.includes("theater")) matched = "Theater";
+    else if (raw.includes("olahraga") || raw.includes("sport")) matched = "Sports";
+    else if (raw.includes("atraksi") || raw.includes("attraction")) matched = "Attraction";
+    else if (raw.includes("seminar") || raw.includes("talkshow")) matched = "Talkshow";
+    else if (raw.includes("workshop") || raw.includes("lokakarya")) matched = "Workshop";
+    else if (raw.includes("kompetisi") || raw.includes("competition")) matched = "Competition";
+  }
+  return matched || "All Categories";
+}
+
+export default function ExplorePage({ initialCategory }: ExplorePageProps) {
+  const searchParams = useSearchParams();
+
+  // Immediately resolve initial category so first render has it selected
+  const defaultCategory = resolveCategory(
+    initialCategory || searchParams.get("category")
+  );
+
+  const [filter, setFilter] = useState<FilterState>(() => ({
+    ...INITIAL_FILTER,
+    category: defaultCategory,
+  }));
+  const [categoriesList, setCategoriesList] = useState<string[]>(CATEGORIES);
   const [events, setEvents] = useState<EventItem[]>(INITIAL_EXPLORE_EVENTS);
   const [loading, setLoading] = useState(false);
+
+  // Fetch dynamic categories from Backend Event Category API
+  useEffect(() => {
+    let isMounted = true;
+    const fetchCategories = async () => {
+      try {
+        const beCategories = await categoryService.getAll();
+        if (beCategories.length > 0 && isMounted) {
+          const beNames = beCategories.map((c) => c.nama_kategori);
+          const merged = Array.from(new Set([...CATEGORIES, ...beNames]));
+          setCategoriesList(merged);
+        }
+      } catch (err) {
+        console.warn("Failed loading BE categories, retaining presets:", err);
+      }
+    };
+
+    fetchCategories();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Sync category filter from URL query parameter (e.g. /explore?category=Music)
+  useEffect(() => {
+    const catParam = searchParams.get("category") || initialCategory;
+    if (catParam) {
+      const resolved = resolveCategory(catParam);
+      if (resolved !== "All Categories") {
+        setFilter((prev) => {
+          if (prev.category !== resolved) {
+            return {
+              ...prev,
+              category: resolved,
+            };
+          }
+          return prev;
+        });
+      }
+    }
+  }, [searchParams, initialCategory]);
 
   // Fetch backend events and merge with explore collection
   useEffect(() => {
@@ -234,55 +310,45 @@ export default function ExplorePage() {
     const fetchBackendEvents = async () => {
       try {
         setLoading(true);
-        const apiBaseUrl =
-          process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api";
-        const res = await fetch(`${apiBaseUrl}/events`);
-        if (res.ok) {
-          const json = await res.json();
-          if (json?.data && Array.isArray(json.data) && json.data.length > 0 && isMounted) {
-            const mappedBackend: EventItem[] = json.data.map(
-              (item: {
-                id: number;
-                nama_konser: string;
-                tanggal_mulai: string;
-                foto?: string;
-                venue?: { nama?: string; kota?: string };
-              }) => {
-                const dateParsed = new Date(item.tanggal_mulai);
-                const formattedDate = !isNaN(dateParsed.getTime())
-                  ? dateParsed.toLocaleDateString("en-GB", {
-                      day: "2-digit",
-                      month: "long",
-                      year: "numeric",
-                    })
-                  : item.tanggal_mulai;
+        const beEvents = await eventService.getAll();
+        if (beEvents.length > 0 && isMounted) {
+          const mappedBackend: EventItem[] = beEvents.map((item) => {
+            const dateParsed = new Date(item.tanggal_mulai);
+            const formattedDate = !isNaN(dateParsed.getTime())
+              ? dateParsed.toLocaleDateString("id-ID", {
+                  day: "2-digit",
+                  month: "long",
+                  year: "numeric",
+                })
+              : item.tanggal_mulai;
 
-                return {
-                  id: item.id,
-                  title: item.nama_konser,
-                  date: formattedDate,
-                  price: "Rp50.000",
-                  priceNumber: 50000,
-                  organizer: item.venue?.nama || "Official FastTix Partner",
-                  organizerAvatarBg: "bg-blue-900 text-white",
-                  organizerAvatarText: (item.nama_konser || "FT")
-                    .substring(0, 2)
-                    .toUpperCase(),
-                  location: item.venue?.kota || "Jakarta",
-                  category: "Music",
-                  image: item.foto,
-                };
-              }
-            );
+            return {
+              id: item.id,
+              title: item.nama_konser,
+              date: formattedDate,
+              price: "Rp35.000",
+              priceNumber: 35000,
+              organizer:
+                item.organizer?.nama_organizer ||
+                item.venue?.nama ||
+                "Official FastTix Partner",
+              organizerAvatarBg: "bg-blue-900 text-white",
+              organizerAvatarText: (item.nama_konser || "FT")
+                .substring(0, 2)
+                .toUpperCase(),
+              location: item.venue?.kota || "Yogyakarta",
+              category: item.category?.nama_kategori || "Music",
+              image: item.foto,
+            };
+          });
 
-            // Merge avoiding ID conflicts
-            const existingIds = new Set(mappedBackend.map((e) => e.id));
-            const merged = [
-              ...mappedBackend,
-              ...INITIAL_EXPLORE_EVENTS.filter((e) => !existingIds.has(e.id)),
-            ];
-            setEvents(merged);
-          }
+          // Prepend backend events and retain 100% of dummy events (no dummy event is removed)
+          const beIds = new Set(mappedBackend.map((e) => e.id));
+          const preservedDummies = INITIAL_EXPLORE_EVENTS.map((d) =>
+            beIds.has(d.id) ? { ...d, id: 10000 + d.id } : d
+          );
+          const merged = [...mappedBackend, ...preservedDummies];
+          setEvents(merged);
         }
       } catch (err) {
         console.warn("Using offline sample events for Explore:", err);
@@ -316,9 +382,18 @@ export default function ExplorePage() {
 
     // 2. Filter Category
     if (filter.category !== "All Categories") {
-      result = result.filter(
-        (evt) => evt.category?.toLowerCase() === filter.category.toLowerCase()
-      );
+      const filterCatLower = filter.category.toLowerCase();
+      result = result.filter((evt) => {
+        if (!evt.category) return false;
+        const evtCatLower = evt.category.toLowerCase();
+        return (
+          evtCatLower === filterCatLower ||
+          evtCatLower.includes(filterCatLower) ||
+          filterCatLower.includes(evtCatLower) ||
+          (filterCatLower === "music" && evtCatLower.includes("musik")) ||
+          (filterCatLower === "talkshow" && evtCatLower.includes("seminar"))
+        );
+      });
     }
 
     // 3. Filter Price
@@ -362,6 +437,40 @@ export default function ExplorePage() {
     return result;
   }, [events, filter]);
 
+  // Progressive scroll-based rendering (Pinterest-style infinite scroll)
+  const PAGE_SIZE = 8;
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  // Reset visible items whenever filter changes
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [filter]);
+
+  const hasMore = visibleCount < filteredEvents.length;
+
+  useEffect(() => {
+    if (!hasMore || loading) return;
+    const sentinel = loadMoreRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) =>
+            Math.min(prev + PAGE_SIZE, filteredEvents.length)
+          );
+        }
+      },
+      { rootMargin: "200px" }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loading, visibleCount, filteredEvents.length]);
+
+  const displayedEvents = filteredEvents.slice(0, visibleCount);
+
   return (
     <div className="w-full">
       {/* Filter & Sort Controls */}
@@ -369,6 +478,7 @@ export default function ExplorePage() {
         filter={filter}
         onFilterChange={setFilter}
         onReset={handleReset}
+        categories={categoriesList}
       />
 
       {/* Events Grid (4 columns matching screenshot) */}
@@ -422,23 +532,27 @@ export default function ExplorePage() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredEvents.map((evt) => (
-            <div
-              key={evt.id}
-              className="bg-white rounded-2xl p-2.5 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group cursor-pointer"
-            >
-              <div>
-                {/* Event Poster Box */}
-                <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-100 border border-slate-200/60 overflow-hidden flex flex-col items-center justify-center text-slate-300 mb-3 group-hover:bg-slate-100/80 transition relative">
-                  {evt.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={evt.image}
-                      alt={evt.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {displayedEvents.map((evt) => (
+              <Link
+                key={evt.id}
+                href={`/events/${evt.id}`}
+                className="bg-white rounded-2xl p-2.5 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between group cursor-pointer"
+              >
+                <div>
+                  {/* Event Poster Box */}
+                  <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-100 border border-slate-200/60 overflow-hidden flex flex-col items-center justify-center text-slate-300 mb-3 group-hover:bg-slate-100/80 transition relative">
+                    {evt.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={evt.image}
+                        alt={evt.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
                     <svg
                       className="w-6 h-6 text-slate-300"
                       fill="none"
@@ -505,9 +619,19 @@ export default function ExplorePage() {
                   </span>
                 </div>
               </div>
-            </div>
+            </Link>
           ))}
-        </div>
+          </div>
+
+          {/* Invisible scroll sentinel for IntersectionObserver */}
+          {hasMore && (
+            <div
+              ref={loadMoreRef}
+              className="w-full h-10 mt-4"
+              aria-hidden="true"
+            />
+          )}
+        </>
       )}
     </div>
   );
