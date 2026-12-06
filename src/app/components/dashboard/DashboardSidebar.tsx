@@ -409,44 +409,6 @@ function DashboardSidebarInner({
             </div>
           ))}
         </nav>
-
-        {/* Bottom Storefront Shortcut */}
-        <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
-          <Link
-            href="/"
-            className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200/80 text-xs font-semibold text-slate-700 hover:border-[#1D63E8]/40 hover:text-[#1D63E8] shadow-2xs transition"
-          >
-            <span className="flex items-center gap-2.5">
-              <svg
-                className="w-4 h-4 text-slate-400"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                <polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              <span>Back to Website</span>
-            </span>
-            <svg
-              className="w-3.5 h-3.5 text-slate-400"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M7 17L17 7" />
-              <path d="M7 7h10v10" />
-            </svg>
-          </Link>
-        </div>
       </div>
     </aside>
   );
