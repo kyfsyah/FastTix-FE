@@ -95,7 +95,7 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
 
             {/* 1. Profil */}
             <Link
-              href="#"
+              href="/profile"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
             >
@@ -112,12 +112,12 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
                   d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
                 />
               </svg>
-              <span>Profil</span>
+              <span>Profile</span>
             </Link>
 
             {/* 2. Transaksi */}
             <Link
-              href="#"
+              href="/transactions"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
             >
@@ -131,12 +131,12 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
                 <rect x="3" y="4" width="18" height="16" rx="3" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M7 9h6m-6 3h4m4 3l3-3m0 0l-3-3m3 3H7" />
               </svg>
-              <span>Transaksi</span>
+              <span>Transactions</span>
             </Link>
 
             {/* 3. Tiket Saya */}
             <Link
-              href="#"
+              href="/my-tickets"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
             >
@@ -153,7 +153,7 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
                   d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z"
                 />
               </svg>
-              <span>Tiket Saya</span>
+              <span>My Tickets</span>
             </Link>
           </div>
 
