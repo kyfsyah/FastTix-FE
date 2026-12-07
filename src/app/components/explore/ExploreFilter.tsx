@@ -70,8 +70,16 @@ export default function ExploreFilter({
   onReset,
   categories,
 }: ExploreFilterProps) {
-  const availableCategories =
+  const baseCategories =
     categories && categories.length > 0 ? categories : CATEGORIES;
+  const availableCategories =
+    filter.category &&
+    filter.category !== "All Categories" &&
+    !baseCategories.some(
+      (c) => c.toLowerCase() === filter.category.toLowerCase()
+    )
+      ? [baseCategories[0], filter.category, ...baseCategories.slice(1)]
+      : baseCategories;
   const isFiltered =
     filter.location !== "All Locations" ||
     filter.category !== "All Categories" ||
