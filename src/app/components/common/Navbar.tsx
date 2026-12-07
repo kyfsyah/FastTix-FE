@@ -21,9 +21,13 @@ function NavbarInner() {
     let isMounted = true;
 
     const syncUser = async () => {
-      const cached = authService.getUser();
+      const cached = await Promise.resolve(authService.getUser());
       if (cached && isMounted) {
         setUser(cached);
+        setLoading(false);
+      } else if (!authService.isAuthenticated() && isMounted) {
+        setLoading(false);
+        return;
       }
 
       if (authService.isAuthenticated()) {
@@ -33,9 +37,11 @@ function NavbarInner() {
             setUser(res.user);
           }
         } catch {
-          authService.clearSession();
-          if (isMounted) {
-            setUser(null);
+          if (!authService.isAuthenticated()) {
+            authService.clearSession();
+            if (isMounted) {
+              setUser(null);
+            }
           }
         }
       }
