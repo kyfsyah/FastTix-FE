@@ -66,6 +66,12 @@ function deleteCookie(name: string) {
 // Mutex to prevent multiple parallel refresh token calls
 let refreshPromise: Promise<string | null> | null = null;
 
+// Short-lived cache & deduplication for GET /api/profile
+const PROFILE_CACHE_TTL_MS = 60_000;
+let cachedProfileResponse: { data: ProfileResponse; timestamp: number } | null =
+  null;
+let inflightProfilePromise: Promise<ProfileResponse> | null = null;
+
 export const authService = {
   async login(payload: LoginPayload): Promise<LoginResponse> {
     const res = await fetch(`${API_BASE_URL}/login`, {
@@ -98,6 +104,10 @@ export const authService = {
       }
       if (data.user) {
         localStorage.setItem("user_profile", JSON.stringify(data.user));
+        cachedProfileResponse = {
+          data: { message: data.message || "OK", user: data.user },
+          timestamp: Date.now(),
+        };
       }
     }
 
@@ -215,29 +225,58 @@ export const authService = {
     return response;
   },
 
-  async getProfile(): Promise<ProfileResponse> {
-    const res = await this.authFetch(`${API_BASE_URL}/profile`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-
-    const data = await res.json();
-
-    if (!res.ok) {
-      const errorMsg = data.message || "Gagal mengambil profil";
-      throw new Error(errorMsg);
+  async getProfile(options?: {
+    forceRefresh?: boolean;
+  }): Promise<ProfileResponse> {
+    if (
+      !options?.forceRefresh &&
+      cachedProfileResponse &&
+      Date.now() - cachedProfileResponse.timestamp < PROFILE_CACHE_TTL_MS
+    ) {
+      return cachedProfileResponse.data;
     }
 
-    if (typeof window !== "undefined" && data.user) {
-      localStorage.setItem("user_profile", JSON.stringify(data.user));
+    if (!options?.forceRefresh && inflightProfilePromise) {
+      return inflightProfilePromise;
     }
 
-    return data as ProfileResponse;
+    inflightProfilePromise = (async () => {
+      try {
+        const res = await this.authFetch(`${API_BASE_URL}/profile`, {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          const errorMsg = data.message || "Gagal mengambil profil";
+          throw new Error(errorMsg);
+        }
+
+        if (typeof window !== "undefined" && data.user) {
+          localStorage.setItem("user_profile", JSON.stringify(data.user));
+        }
+
+        const profileResp = data as ProfileResponse;
+        cachedProfileResponse = {
+          data: profileResp,
+          timestamp: Date.now(),
+        };
+        return profileResp;
+      } finally {
+        inflightProfilePromise = null;
+      }
+    })();
+
+    return inflightProfilePromise;
   },
 
   clearSession(): void {
+    cachedProfileResponse = null;
+    inflightProfilePromise = null;
     if (typeof window !== "undefined") {
       localStorage.removeItem("access_token");
       localStorage.removeItem("refresh_token");
