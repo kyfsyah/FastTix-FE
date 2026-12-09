@@ -294,44 +294,55 @@ export default function EventDetail({ eventId }: EventDetailProps) {
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-[0_4px_20px_rgba(0,0,0,0.06)] overflow-hidden">
               
               {/* Event Poster Visual Box */}
-              <div className="w-full aspect-[16/10] bg-[#111111] relative overflow-hidden flex flex-col justify-between p-5 text-white">
-                {/* Background decorative artwork / concert vibe */}
-                <div
-                  className="absolute inset-0 opacity-80"
-                  style={{
-                    background:
-                      "radial-gradient(circle at 80% 20%, #E65100 0%, #B71C1C 40%, #1A1A1A 85%)",
-                  }}
-                />
+              {backendEvent?.foto ? (
+                <div className="w-full aspect-[16/10] bg-slate-900 relative overflow-hidden">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={backendEvent.foto}
+                    alt={title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="w-full aspect-[16/10] bg-[#111111] relative overflow-hidden flex flex-col justify-between p-5 text-white">
+                  {/* Background decorative artwork / concert vibe */}
+                  <div
+                    className="absolute inset-0 opacity-80"
+                    style={{
+                      background:
+                        "radial-gradient(circle at 80% 20%, #E65100 0%, #B71C1C 40%, #1A1A1A 85%)",
+                    }}
+                  />
 
-                {/* Hand-drawn / street-art style concert graphic representation */}
-                <div className="relative z-10 flex items-start justify-between">
-                  <div className="bg-black/60 backdrop-blur-xs border border-white/20 px-3 py-1.5 rounded-lg text-left">
-                    <span className="text-[18px] font-black tracking-wider block uppercase font-mono text-amber-300">
-                      {title}
-                    </span>
-                    <span className="text-[10px] text-white/80 uppercase font-semibold">
-                      Live Performance
+                  {/* Hand-drawn / street-art style concert graphic representation */}
+                  <div className="relative z-10 flex items-start justify-between">
+                    <div className="bg-black/60 backdrop-blur-xs border border-white/20 px-3 py-1.5 rounded-lg text-left">
+                      <span className="text-[18px] font-black tracking-wider block uppercase font-mono text-amber-300">
+                        {title}
+                      </span>
+                      <span className="text-[10px] text-white/80 uppercase font-semibold">
+                        Live Performance
+                      </span>
+                    </div>
+
+                    <span className="text-[11px] font-extrabold bg-[#F59E0B] text-slate-950 px-2.5 py-1 rounded-md shadow-xs">
+                      HTM 35k
                     </span>
                   </div>
 
-                  <span className="text-[11px] font-extrabold bg-[#F59E0B] text-slate-950 px-2.5 py-1 rounded-md shadow-xs">
-                    HTM 35k
-                  </span>
+                  <div className="relative z-10 text-right space-y-0.5 mt-8">
+                    <p className="text-xs font-bold tracking-tight text-white/90">
+                      Kamis, {formattedDate}
+                    </p>
+                    <p className="text-[11px] text-white/70 truncate">
+                      {venueName.split(",")[0]}
+                    </p>
+                    <p className="text-[10px] font-semibold text-amber-400">
+                      Official Ticket via FastTix
+                    </p>
+                  </div>
                 </div>
-
-                <div className="relative z-10 text-right space-y-0.5 mt-8">
-                  <p className="text-xs font-bold tracking-tight text-white/90">
-                    Kamis, {formattedDate}
-                  </p>
-                  <p className="text-[11px] text-white/70 truncate">
-                    {venueName.split(",")[0]}
-                  </p>
-                  <p className="text-[10px] font-semibold text-amber-400">
-                    Official Ticket via FastTix
-                  </p>
-                </div>
-              </div>
+              )}
 
               {/* Detail Acara Section */}
               <div className="p-5 space-y-4 border-b border-slate-100">
