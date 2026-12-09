@@ -20,8 +20,19 @@ async function ExploreContent({ searchParams }: PageProps) {
       : Array.isArray(resolvedParams.category)
       ? resolvedParams.category[0]
       : undefined;
+  const queryParam =
+    typeof resolvedParams.q === "string"
+      ? resolvedParams.q
+      : Array.isArray(resolvedParams.q)
+      ? resolvedParams.q[0]
+      : undefined;
 
-  return <ExplorePage initialCategory={categoryParam} />;
+  return (
+    <ExplorePage
+      initialCategory={categoryParam}
+      initialQuery={queryParam}
+    />
+  );
 }
 
 export default function ExploreRoute({ searchParams }: PageProps) {
