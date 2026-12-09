@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { categoryService, EventCategory } from "@/lib/category";
+import TableActionMenu from "@/app/components/dashboard/common/TableActionMenu";
 
 function toSlug(value: string): string {
   return value
@@ -20,6 +21,7 @@ export default function EventCategoriesPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [viewingItem, setViewingItem] = useState<EventCategory | null>(null);
   const [editingItem, setEditingItem] = useState<EventCategory | null>(null);
   const [namaKategori, setNamaKategori] = useState("");
   const [slug, setSlug] = useState("");
@@ -227,7 +229,7 @@ export default function EventCategoriesPage() {
                 <th className="py-3 px-4">Category Name</th>
                 <th className="py-3 px-4">Slug</th>
                 <th className="py-3 px-4">Description</th>
-                <th className="py-3 px-4 text-right w-40">Actions</th>
+                <th className="py-3 px-4 text-center w-24">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -260,22 +262,14 @@ export default function EventCategoriesPage() {
                         <span className="text-slate-400 italic">-</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        className="px-3 py-1.5 rounded border border-[#1D63E8] text-[#1D63E8] hover:bg-[#1D63E8] hover:text-white text-xs font-medium transition cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
+                    <td className="py-3 px-4 text-center">
+                      <TableActionMenu
+                        label={`Actions for ${item.nama_kategori}`}
                         disabled={deletingId === item.id}
-                        onClick={() => handleDelete(item)}
-                        className="px-3 py-1.5 rounded border border-rose-500 text-rose-600 hover:bg-rose-500 hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-50"
-                      >
-                        {deletingId === item.id ? "..." : "Delete"}
-                      </button>
+                        onView={() => setViewingItem(item)}
+                        onEdit={() => openEditModal(item)}
+                        onDelete={() => handleDelete(item)}
+                      />
                     </td>
                   </tr>
                 ))
@@ -284,6 +278,82 @@ export default function EventCategoriesPage() {
           </table>
         </div>
       </div>
+
+      {viewingItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Event Category Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    ID
+                  </p>
+                  <p className="font-mono text-slate-900 mt-0.5">
+                    #{viewingItem.id}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Slug
+                  </p>
+                  <p className="font-mono text-xs text-slate-700 mt-1">
+                    {viewingItem.slug}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Category Name
+                </p>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  {viewingItem.nama_kategori}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Description
+                </p>
+                <p className="text-slate-600 mt-0.5 whitespace-pre-line">
+                  {viewingItem.deskripsi || "-"}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingItem(null)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingItem;
+                    setViewingItem(null);
+                    openEditModal(target);
+                  }}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer"
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
