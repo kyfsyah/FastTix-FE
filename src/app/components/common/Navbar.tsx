@@ -2,20 +2,35 @@
 
 import React, { useEffect, useState, useRef, Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { authService, User } from "@/lib/auth";
 import ProfileDropdown from "./ProfileDropdown";
 
 function NavbarInner() {
   const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const urlQuery = pathname?.startsWith("/explore")
+    ? (searchParams.get("q") || "")
+    : "";
+
   // Search input state
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchOpen, setIsSearchOpen] = useState(Boolean(urlQuery));
+  const [searchQuery, setSearchQuery] = useState(urlQuery);
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  if (urlQuery !== prevUrlQuery) {
+    setPrevUrlQuery(urlQuery);
+    setSearchQuery(urlQuery);
+    if (urlQuery) {
+      setIsSearchOpen(true);
+    }
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -83,6 +98,18 @@ function NavbarInner() {
     window.location.replace("/");
   };
 
+  const executeSearch = (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    if (trimmed) {
+      router.push(`/explore?q=${encodeURIComponent(trimmed)}`);
+    } else if (pathname?.startsWith("/explore")) {
+      const nextParams = new URLSearchParams(searchParams.toString());
+      nextParams.delete("q");
+      const qs = nextParams.toString();
+      router.push(qs ? `/explore?${qs}` : "/explore");
+    }
+  };
+
   const toggleSearch = () => {
     if (!isSearchOpen) {
       setIsSearchOpen(true);
@@ -91,7 +118,7 @@ function NavbarInner() {
       }, 150);
     } else {
       if (searchQuery.trim()) {
-        console.log("Searching for:", searchQuery);
+        executeSearch(searchQuery);
       } else {
         setIsSearchOpen(false);
       }
@@ -101,9 +128,7 @@ function NavbarInner() {
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      if (searchQuery.trim()) {
-        console.log("Performing search for:", searchQuery);
-      }
+      executeSearch(searchQuery);
     } else if (e.key === "Escape") {
       setIsSearchOpen(false);
     }
@@ -224,6 +249,9 @@ function NavbarInner() {
                       type="button"
                       onClick={() => {
                         setSearchQuery("");
+                        if (pathname?.startsWith("/explore") && urlQuery) {
+                          executeSearch("");
+                        }
                         searchInputRef.current?.focus();
                       }}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/70 hover:text-white text-xs cursor-pointer p-0.5"
