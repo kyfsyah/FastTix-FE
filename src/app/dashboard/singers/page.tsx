@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Singer, singerService } from "@/lib/singer";
+import TableActionMenu from "@/app/components/dashboard/common/TableActionMenu";
 
 interface SingerFormState {
   nama_penyanyi: string;
@@ -31,6 +32,7 @@ export default function SingersPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [viewingItem, setViewingItem] = useState<Singer | null>(null);
   const [editingItem, setEditingItem] = useState<Singer | null>(null);
   const [form, setForm] = useState<SingerFormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -223,7 +225,7 @@ export default function SingersPage() {
                 <th className="py-3 px-4">Stage Name</th>
                 <th className="py-3 px-4">Genre</th>
                 <th className="py-3 px-4">Origin</th>
-                <th className="py-3 px-4 text-right w-40">Actions</th>
+                <th className="py-3 px-4 text-center w-24">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -257,22 +259,14 @@ export default function SingersPage() {
                     <td className="py-3 px-4 text-slate-600">
                       {item.asal || "-"}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        className="px-3 py-1.5 rounded border border-[#1D63E8] text-[#1D63E8] hover:bg-[#1D63E8] hover:text-white text-xs font-medium transition cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
+                    <td className="py-3 px-4 text-center">
+                      <TableActionMenu
+                        label={`Actions for ${item.nama_penyanyi}`}
                         disabled={deletingId === item.id}
-                        onClick={() => handleDelete(item)}
-                        className="px-3 py-1.5 rounded border border-rose-500 text-rose-600 hover:bg-rose-500 hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-50"
-                      >
-                        {deletingId === item.id ? "..." : "Delete"}
-                      </button>
+                        onView={() => setViewingItem(item)}
+                        onEdit={() => openEditModal(item)}
+                        onDelete={() => handleDelete(item)}
+                      />
                     </td>
                   </tr>
                 ))
@@ -281,6 +275,118 @@ export default function SingersPage() {
           </table>
         </div>
       </div>
+
+      {viewingItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden my-8">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Singer Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setViewingItem(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-sm">
+              {viewingItem.foto && (
+                <div className="w-full h-44 rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={viewingItem.foto}
+                    alt={viewingItem.nama_penyanyi}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Singer Name
+                  </p>
+                  <p className="font-semibold text-slate-900 mt-0.5">
+                    {viewingItem.nama_penyanyi}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Stage Name
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingItem.nama_panggung || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Genre
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingItem.genre || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Origin
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingItem.asal || "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Date of Birth
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingItem.tanggal_lahir
+                      ? viewingItem.tanggal_lahir.slice(0, 10)
+                      : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    ID
+                  </p>
+                  <p className="font-mono text-slate-700 mt-0.5">
+                    #{viewingItem.id}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Description
+                </p>
+                <p className="text-slate-600 mt-0.5 whitespace-pre-line">
+                  {viewingItem.deskripsi || "-"}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingItem(null)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingItem;
+                    setViewingItem(null);
+                    openEditModal(target);
+                  }}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer"
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
