@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackendEvent, EventPayload, eventService } from "@/lib/event";
 import { categoryService, EventCategory } from "@/lib/category";
 import { Singer, singerService } from "@/lib/singer";
 import { Band, bandService } from "@/lib/band";
+import TableActionMenu from "@/app/components/dashboard/common/TableActionMenu";
 
 const EVENT_STATUSES = [
   "draft",
@@ -82,10 +83,23 @@ export default function DashboardEventsPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [viewingEvent, setViewingEvent] = useState<BackendEvent | null>(null);
   const [editingEvent, setEditingEvent] = useState<BackendEvent | null>(null);
   const [form, setForm] = useState<EventFormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>("");
+  const [posterFileName, setPosterFileName] = useState<string>("");
+  const [isDraggingPoster, setIsDraggingPoster] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const posterInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (posterPreviewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(posterPreviewUrl);
+      }
+    };
+  }, [posterPreviewUrl]);
 
   const loadData = useCallback(async () => {
     try {
@@ -162,6 +176,8 @@ export default function DashboardEventsPage() {
 
   const openCreateModal = () => {
     setEditingEvent(null);
+    setPosterPreviewUrl("");
+    setPosterFileName("");
     setForm({
       ...EMPTY_FORM,
       category_id: categories[0] ? String(categories[0].id) : "",
@@ -173,6 +189,8 @@ export default function DashboardEventsPage() {
 
   const openEditModal = (evt: BackendEvent) => {
     setEditingEvent(evt);
+    setPosterPreviewUrl(evt.foto || "");
+    setPosterFileName("");
     const singerIds = (evt.performers || [])
       .map((p) => p.singer_id ?? p.singer?.id)
       .filter((id): id is number => typeof id === "number" && id > 0);
@@ -201,6 +219,56 @@ export default function DashboardEventsPage() {
 
   const toggleId = (list: number[], id: number) =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+
+  const handlePosterFile = (file: File) => {
+    setError(null);
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ];
+    if (!allowedTypes.includes(file.type)) {
+      setError("Invalid image format. Please upload JPG, PNG, WebP, or GIF.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Poster image must be 5 MB or smaller.");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    setPosterPreviewUrl(previewUrl);
+    setPosterFileName(file.name);
+
+    if (posterInputRef.current) {
+      posterInputRef.current.value = "";
+    }
+  };
+
+  const handleRemovePoster = () => {
+    setPosterPreviewUrl("");
+    setPosterFileName("");
+    setForm((prev) => ({ ...prev, foto: "" }));
+  };
+
+  const handlePosterInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      handlePosterFile(file);
+    }
+  };
+
+  const handlePosterDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingPoster(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handlePosterFile(file);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,7 +431,7 @@ export default function DashboardEventsPage() {
                 <th className="py-3 px-4">Start Date</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Ticket Sales</th>
-                <th className="py-3 px-4 text-right w-40">Actions</th>
+                <th className="py-3 px-4 text-center w-24">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -386,15 +454,41 @@ export default function DashboardEventsPage() {
                       #{evt.id}
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">
-                        {evt.nama_konser}
-                      </div>
-                      {evt.venue?.nama && (
-                        <div className="text-xs text-slate-500">
-                          {evt.venue.nama}
-                          {evt.venue.kota ? `, ${evt.venue.kota}` : ""}
+                      <div className="flex items-center gap-3">
+                        <div className="w-14 h-9 rounded-md bg-slate-100 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center text-slate-300">
+                          {evt.foto ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={evt.foto}
+                              alt={evt.nama_konser}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <svg
+                              className="w-4 h-4"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                            >
+                              <rect x="3" y="3" width="18" height="18" rx="2" />
+                              <circle cx="8.5" cy="8.5" r="1.5" />
+                              <polyline points="21 15 16 10 5 21" />
+                            </svg>
+                          )}
                         </div>
-                      )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate max-w-[240px]">
+                            {evt.nama_konser}
+                          </div>
+                          {evt.venue?.nama && (
+                            <div className="text-xs text-slate-500 truncate max-w-[240px]">
+                              {evt.venue.nama}
+                              {evt.venue.kota ? `, ${evt.venue.kota}` : ""}
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-slate-600">
                       {evt.category?.nama_kategori || `#${evt.category_id}`}
@@ -428,22 +522,14 @@ export default function DashboardEventsPage() {
                         <span className="text-slate-400">Closed</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(evt)}
-                        className="px-3 py-1.5 rounded border border-[#1D63E8] text-[#1D63E8] hover:bg-[#1D63E8] hover:text-white text-xs font-medium transition cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
+                    <td className="py-3 px-4 text-center">
+                      <TableActionMenu
+                        label={`Actions for ${evt.nama_konser}`}
                         disabled={deletingId === evt.id}
-                        onClick={() => handleDelete(evt)}
-                        className="px-3 py-1.5 rounded border border-rose-500 text-rose-600 hover:bg-rose-500 hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-50"
-                      >
-                        {deletingId === evt.id ? "..." : "Delete"}
-                      </button>
+                        onView={() => setViewingEvent(evt)}
+                        onEdit={() => openEditModal(evt)}
+                        onDelete={() => handleDelete(evt)}
+                      />
                     </td>
                   </tr>
                 ))
@@ -452,6 +538,203 @@ export default function DashboardEventsPage() {
           </table>
         </div>
       </div>
+
+      {viewingEvent && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden my-8">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Event Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setViewingEvent(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-sm">
+              {viewingEvent.foto && (
+                <div className="w-full aspect-[2.1/1] rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={viewingEvent.foto}
+                    alt={viewingEvent.nama_konser}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-mono text-slate-400">
+                    #{viewingEvent.id}
+                  </p>
+                  <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                    {viewingEvent.nama_konser}
+                  </h3>
+                </div>
+                <span
+                  className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize ${statusBadgeClass(
+                    viewingEvent.status
+                  )}`}
+                >
+                  {viewingEvent.status}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Category
+                  </p>
+                  <p className="text-slate-800 mt-0.5">
+                    {viewingEvent.category?.nama_kategori ||
+                      `#${viewingEvent.category_id}`}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Ticket Sales
+                  </p>
+                  <p className="mt-0.5 font-semibold">
+                    {viewingEvent.penjualan_dibuka ? (
+                      <span className="text-emerald-600">Open</span>
+                    ) : (
+                      <span className="text-slate-500">Closed</span>
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Start Date
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingEvent.tanggal_mulai
+                      ? new Date(viewingEvent.tanggal_mulai).toLocaleString(
+                          "en-US",
+                          {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }
+                        )
+                      : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    End Date
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingEvent.tanggal_selesai
+                      ? new Date(viewingEvent.tanggal_selesai).toLocaleString(
+                          "en-US",
+                          {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          }
+                        )
+                      : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Venue
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingEvent.venue?.nama
+                      ? `${viewingEvent.venue.nama}${
+                          viewingEvent.venue.kota
+                            ? `, ${viewingEvent.venue.kota}`
+                            : ""
+                        }`
+                      : viewingEvent.venue_id
+                        ? `Venue #${viewingEvent.venue_id}`
+                        : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Organizer
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingEvent.organizer?.nama_organizer ||
+                      (viewingEvent.organizer_id
+                        ? `Organizer #${viewingEvent.organizer_id}`
+                        : "-")}
+                  </p>
+                </div>
+              </div>
+
+              {viewingEvent.performers && viewingEvent.performers.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400 mb-1.5">
+                    Performers
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {viewingEvent.performers.map((p, idx) => {
+                      const label =
+                        p.singer?.nama_penyanyi ||
+                        p.band?.nama_band ||
+                        (p.singer_id
+                          ? `Singer #${p.singer_id}`
+                          : p.band_id
+                            ? `Band #${p.band_id}`
+                            : "Performer");
+                      return (
+                        <span
+                          key={p.id ?? idx}
+                          className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium"
+                        >
+                          {label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Description
+                </p>
+                <p className="text-slate-600 mt-0.5 whitespace-pre-line">
+                  {viewingEvent.deskripsi || "-"}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingEvent(null)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingEvent;
+                    setViewingEvent(null);
+                    openEditModal(target);
+                  }}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer"
+                >
+                  Edit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
@@ -611,16 +894,97 @@ export default function DashboardEventsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Poster Image URL
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Poster Image
                 </label>
+
                 <input
-                  type="text"
-                  value={form.foto}
-                  onChange={(e) => setForm({ ...form, foto: e.target.value })}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  ref={posterInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handlePosterInputChange}
+                  className="hidden"
                 />
+
+                {posterPreviewUrl ? (
+                  <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                    <div className="relative w-full aspect-[2.1/1] bg-slate-100 overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={posterPreviewUrl}
+                        alt="Event poster preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 border-t border-slate-200/80 bg-white">
+                      <span className="text-xs text-slate-500 truncate">
+                        {posterFileName || "Poster selected"}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => posterInputRef.current?.click()}
+                          className="px-3 py-1.5 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer"
+                        >
+                          Change Image
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRemovePoster}
+                          className="px-3 py-1.5 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium transition cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => posterInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        posterInputRef.current?.click();
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingPoster(true);
+                    }}
+                    onDragLeave={() => setIsDraggingPoster(false)}
+                    onDrop={handlePosterDrop}
+                    className={`w-full rounded-xl border-2 border-dashed px-4 py-7 flex flex-col items-center justify-center text-center transition cursor-pointer ${
+                      isDraggingPoster
+                        ? "border-[#1D63E8] bg-blue-50/50"
+                        : "border-slate-300 hover:border-[#1D63E8]/70 hover:bg-slate-50/80"
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#EEF4FF] text-[#1D63E8] flex items-center justify-center mb-2.5">
+                      <svg
+                        className="w-5 h-5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                    </div>
+                    <p className="text-sm font-semibold text-slate-800">
+                      Click to upload or drag &amp; drop
+                    </p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      JPG, PNG, WebP, or GIF (max. 5 MB)
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div>
