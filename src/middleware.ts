@@ -11,6 +11,7 @@ const adminOnlyDashboardRoutes = [
   "/dashboard/ticket-categories",
   "/dashboard/singers",
   "/dashboard/bands",
+  "/dashboard/organizers",
   "/dashboard/users",
   "/dashboard/manage-user",
 ];
