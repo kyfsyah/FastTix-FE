@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import ExploreFilter, { FilterState } from "./ExploreFilter";
 import { categoryService, EventCategory } from "@/lib/category";
 import { BackendEvent, eventService } from "@/lib/event";
@@ -17,7 +17,9 @@ interface EventItem {
   organizerAvatarBg?: string;
   organizerAvatarText?: string;
   location?: string;
+  venueName?: string;
   category?: string;
+  performerNames?: string[];
   image?: string;
 }
 
@@ -31,6 +33,7 @@ const INITIAL_FILTER: FilterState = {
 
 interface ExplorePageProps {
   initialCategory?: string;
+  initialQuery?: string;
 }
 
 function resolveCategory(
@@ -76,13 +79,21 @@ function mapBackendEventsForExplore(beEvents: BackendEvent[]): EventItem[] {
         .substring(0, 2)
         .toUpperCase(),
       location: item.venue?.kota || "Yogyakarta",
+      venueName: item.venue?.nama || "",
       category: item.category?.nama_kategori || "",
+      performerNames: (item.performers || [])
+        .map((p) => p.singer?.nama_penyanyi || p.band?.nama_band || "")
+        .filter(Boolean),
       image: item.foto,
     };
   });
 }
 
-export default function ExplorePage({ initialCategory }: ExplorePageProps) {
+export default function ExplorePage({
+  initialCategory,
+  initialQuery,
+}: ExplorePageProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [categoriesList, setCategoriesList] = useState<string[]>([
@@ -92,6 +103,8 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
   const [loading, setLoading] = useState(true);
   const lastEventSigRef = useRef<string | null>(null);
   const lastCategorySigRef = useRef<string | null>(null);
+
+  const activeQuery = (searchParams.get("q") ?? initialQuery ?? "").trim();
 
   // Immediately resolve URL/initial category
   const resolvedUrlCategory = resolveCategory(
@@ -104,6 +117,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
     category: resolvedUrlCategory,
   }));
   const [prevUrlCategory, setPrevUrlCategory] = useState(resolvedUrlCategory);
+  const [prevQuery, setPrevQuery] = useState(activeQuery);
 
   const PAGE_SIZE = 8;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -116,6 +130,11 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
         ? { ...prev, category: resolvedUrlCategory }
         : prev
     );
+    setVisibleCount(PAGE_SIZE);
+  }
+
+  if (activeQuery !== prevQuery) {
+    setPrevQuery(activeQuery);
     setVisibleCount(PAGE_SIZE);
   }
 
@@ -180,14 +199,40 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const handleClearSearch = () => {
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("q");
+    const qs = nextParams.toString();
+    router.push(qs ? `/explore?${qs}` : "/explore");
+  };
+
   const handleReset = () => {
     setFilter(INITIAL_FILTER);
     setVisibleCount(PAGE_SIZE);
+    if (searchParams.get("q") || searchParams.get("category")) {
+      router.push("/explore");
+    }
   };
 
   // Filter & Sort Logic
   const filteredEvents = useMemo(() => {
     let result = [...events];
+
+    // 0. Search Query (from Navbar / URL ?q=)
+    if (activeQuery) {
+      const q = activeQuery.toLowerCase();
+      result = result.filter(
+        (evt) =>
+          evt.title.toLowerCase().includes(q) ||
+          (evt.category || "").toLowerCase().includes(q) ||
+          evt.organizer.toLowerCase().includes(q) ||
+          (evt.location || "").toLowerCase().includes(q) ||
+          (evt.venueName || "").toLowerCase().includes(q) ||
+          (evt.performerNames || []).some((name) =>
+            name.toLowerCase().includes(q)
+          )
+      );
+    }
 
     // 1. Filter Location
     if (filter.location !== "All Locations") {
@@ -249,7 +294,7 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
     }
 
     return result;
-  }, [events, filter]);
+  }, [events, filter, activeQuery]);
 
   // Progressive scroll-based rendering
   const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -286,6 +331,25 @@ export default function ExplorePage({ initialCategory }: ExplorePageProps) {
         onReset={handleReset}
         categories={categoriesList}
       />
+
+      {/* Active Search Query Indicator */}
+      {activeQuery && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F4F7FF] border border-blue-100 px-4 py-2.5 text-xs text-slate-700">
+          <span>
+            Showing{" "}
+            <strong className="text-slate-900">{filteredEvents.length}</strong>{" "}
+            {filteredEvents.length === 1 ? "result" : "results"} for{" "}
+            <strong className="text-[#1D63E8]">&ldquo;{activeQuery}&rdquo;</strong>
+          </span>
+          <button
+            type="button"
+            onClick={handleClearSearch}
+            className="font-semibold text-[#1D63E8] hover:underline cursor-pointer"
+          >
+            Clear search
+          </button>
+        </div>
+      )}
 
       {/* Events Grid */}
       {loading ? (
