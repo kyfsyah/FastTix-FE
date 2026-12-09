@@ -1,6 +1,6 @@
 import React from "react";
 import type { Metadata } from "next";
-import DashboardShell from "@/app/components/dashboard/DashboardShell";
+import DashboardShell from "@/app/components/dashboard/layout/DashboardShell";
 
 export const metadata: Metadata = {
   title: "Dashboard - FastTix",
