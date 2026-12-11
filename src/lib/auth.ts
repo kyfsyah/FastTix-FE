@@ -283,6 +283,25 @@ export const authService = {
       localStorage.removeItem("user_profile");
       deleteCookie("access_token");
       deleteCookie("refresh_token");
+      try {
+        const prefixes = [
+          "fasttix_events_cache_",
+          "fasttix_event_detail_",
+          "fasttix_event_tickets_cache_",
+          "fasttix_ticket_categories_cache",
+          "fasttix_venue_areas_cache_",
+        ];
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && prefixes.some((p) => k.startsWith(p))) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => sessionStorage.removeItem(k));
+      } catch {
+        // Ignore storage errors
+      }
     }
   },
 
@@ -343,14 +362,19 @@ export const authService = {
   },
 
   isGlobalAdmin(user?: User | null): boolean {
-    const target = user ?? this.getUser();
+    const target = user === undefined ? this.getUser() : user;
     const role = target?.role?.trim().toLowerCase() || "";
     return role === "admin" || role === "superadmin";
   },
 
   isAdminOrOrganizer(user?: User | null): boolean {
-    const target = user ?? this.getUser();
+    const target = user === undefined ? this.getUser() : user;
     const role = target?.role?.trim().toLowerCase() || "";
     return role === "admin" || role === "superadmin" || role === "organizer";
+  },
+
+  getCacheScope(): string {
+    const user = this.getUser();
+    return user?.id ? `user:${user.id}` : "anon";
   },
 };
