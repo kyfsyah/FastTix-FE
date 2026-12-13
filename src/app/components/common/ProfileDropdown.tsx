@@ -155,6 +155,33 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
               </svg>
               <span>My Tickets</span>
             </Link>
+
+            {/* 4. Ubah Kata Sandi */}
+            <Link
+              href={
+                canAccessDashboard
+                  ? "/dashboard/change-password"
+                  : "/change-password"
+              }
+              onClick={() => setIsOpen(false)}
+              className="flex items-center gap-3 px-3 py-2 rounded-xl text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
+            >
+              <svg
+                className="w-4 h-4 text-slate-600"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7 11V7a5 5 0 0110 0v4"
+                />
+              </svg>
+              <span>Change Password</span>
+            </Link>
           </div>
 
           <div className="border-t border-slate-100 my-1.5" />
