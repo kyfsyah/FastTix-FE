@@ -3,7 +3,12 @@ import type { NextRequest } from "next/server";
 
 // Define route classifications
 const authRoutes = ["/login", "/register", "/forgot-password", "/verify-otp"];
-const protectedRoutes = ["/profile", "/transactions", "/my-tickets"];
+const protectedRoutes = [
+  "/profile",
+  "/transactions",
+  "/my-tickets",
+  "/change-password",
+];
 const dashboardAllowedRoles = new Set(["admin", "superadmin", "organizer"]);
 const globalAdminRoles = new Set(["admin", "superadmin"]);
 const adminOnlyDashboardRoutes = [
