@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Band, bandService } from "@/lib/band";
 import TableActionMenu from "@/app/components/dashboard/common/TableActionMenu";
+import PhotoUploadField from "@/app/components/dashboard/common/PhotoUploadField";
 
 interface BandFormState {
   nama_band: string;
@@ -34,6 +35,7 @@ export default function BandsPage() {
   const [editingItem, setEditingItem] = useState<Band | null>(null);
   const [form, setForm] = useState<BandFormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
@@ -87,6 +89,7 @@ export default function BandsPage() {
   const openCreateModal = () => {
     setEditingItem(null);
     setForm(EMPTY_FORM);
+    setUploadingPhoto(false);
     setError(null);
     setSuccess(null);
     setIsModalOpen(true);
@@ -94,6 +97,7 @@ export default function BandsPage() {
 
   const openEditModal = (item: Band) => {
     setEditingItem(item);
+    setUploadingPhoto(false);
     setForm({
       nama_band: item.nama_band || "",
       genre: item.genre || "",
@@ -118,6 +122,10 @@ export default function BandsPage() {
     const cleanName = form.nama_band.trim();
     if (!cleanName) {
       setError("Band name is required");
+      return;
+    }
+    if (uploadingPhoto) {
+      setError("Please wait until photo upload finishes.");
       return;
     }
 
@@ -460,18 +468,15 @@ export default function BandsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Photo URL
-                </label>
-                <input
-                  type="text"
-                  value={form.foto}
-                  onChange={(e) => setForm({ ...form, foto: e.target.value })}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
-                />
-              </div>
+              <PhotoUploadField
+                label="Band Photo"
+                value={form.foto}
+                target="band-photo"
+                aspectClassName="aspect-[16/9]"
+                onChange={(url) => setForm((prev) => ({ ...prev, foto: url }))}
+                onUploadingChange={setUploadingPhoto}
+                onError={(msg) => setError(msg)}
+              />
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -497,10 +502,14 @@ export default function BandsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || uploadingPhoto}
                   className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? "Saving..." : "Save"}
+                  {uploadingPhoto
+                    ? "Uploading Photo..."
+                    : submitting
+                      ? "Saving..."
+                      : "Save"}
                 </button>
               </div>
             </form>
