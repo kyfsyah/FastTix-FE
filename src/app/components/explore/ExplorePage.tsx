@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import ExploreFilter, { FilterState } from "./ExploreFilter";
 import { categoryService, EventCategory } from "@/lib/category";
 import { BackendEvent, eventService } from "@/lib/event";
+import {
+  eventTicketService,
+  formatStartingPrice,
+} from "@/lib/eventTicket";
 
 interface EventItem {
   id: number;
@@ -53,7 +57,10 @@ function resolveCategory(
   return trimmed;
 }
 
-function mapBackendEventsForExplore(beEvents: BackendEvent[]): EventItem[] {
+function mapBackendEventsForExplore(
+  beEvents: BackendEvent[],
+  priceMap: Record<number, number | null>
+): EventItem[] {
   return beEvents.map((item) => {
     const dateParsed = new Date(item.tanggal_mulai);
     const formattedDate = !isNaN(dateParsed.getTime())
@@ -64,12 +71,19 @@ function mapBackendEventsForExplore(beEvents: BackendEvent[]): EventItem[] {
         })
       : item.tanggal_mulai;
 
+    const hasPriceEntry = Object.prototype.hasOwnProperty.call(
+      priceMap,
+      item.id
+    );
+    const startingPrice = hasPriceEntry ? priceMap[item.id] : undefined;
+
     return {
       id: item.id,
       title: item.nama_konser,
       date: formattedDate,
-      price: "Rp35.000",
-      priceNumber: 35000,
+      price: formatStartingPrice(startingPrice),
+      priceNumber:
+        typeof startingPrice === "number" ? startingPrice : undefined,
       organizer:
         item.organizer?.nama_organizer ||
         item.venue?.nama ||
@@ -78,7 +92,7 @@ function mapBackendEventsForExplore(beEvents: BackendEvent[]): EventItem[] {
       organizerAvatarText: (item.nama_konser || "FT")
         .substring(0, 2)
         .toUpperCase(),
-      location: item.venue?.kota || "Yogyakarta",
+      location: item.venue?.kota || "",
       venueName: item.venue?.nama || "",
       category: item.category?.nama_kategori || "",
       performerNames: (item.performers || [])
@@ -99,10 +113,16 @@ export default function ExplorePage({
   const [categoriesList, setCategoriesList] = useState<string[]>([
     "All Categories",
   ]);
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [rawEvents, setRawEvents] = useState<BackendEvent[]>([]);
+  const [priceMap, setPriceMap] = useState<Record<number, number | null>>({});
   const [loading, setLoading] = useState(true);
   const lastEventSigRef = useRef<string | null>(null);
   const lastCategorySigRef = useRef<string | null>(null);
+
+  const events = useMemo(
+    () => mapBackendEventsForExplore(rawEvents, priceMap),
+    [rawEvents, priceMap]
+  );
 
   const activeQuery = (searchParams.get("q") ?? initialQuery ?? "").trim();
 
@@ -148,7 +168,17 @@ export default function ExplorePage({
       const sig = eventService.getSignature(beEvents);
       if (sig === lastEventSigRef.current) return;
       lastEventSigRef.current = sig;
-      setEvents(mapBackendEventsForExplore(beEvents));
+      setRawEvents(beEvents);
+    };
+
+    const syncPrices = async (beEvents: BackendEvent[]) => {
+      if (beEvents.length === 0) return;
+      const prices = await eventTicketService.getStartingPricesMap(
+        beEvents.map((e) => e.id)
+      );
+      if (isMounted) {
+        setPriceMap((prev) => ({ ...prev, ...prices }));
+      }
     };
 
     const applyCategoriesIfChanged = (beCategories: EventCategory[]) => {
@@ -173,7 +203,7 @@ export default function ExplorePage({
           applyCategoriesIfChanged(cachedCats);
         }
 
-        // 2. Revalidate in parallel (returns immediately if cache is fresh within 60s)
+        // 2. Revalidate events, categories, and live starting ticket prices in parallel
         const [freshEvents, freshCats] = await Promise.all([
           eventService.getAll(),
           categoryService.getAll(),
@@ -181,6 +211,7 @@ export default function ExplorePage({
 
         applyEventsIfChanged(freshEvents);
         applyCategoriesIfChanged(freshCats);
+        await syncPrices(freshEvents);
       } finally {
         if (isMounted) {
           setLoading(false);
