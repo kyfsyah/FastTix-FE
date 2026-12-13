@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { categoryService, EventCategory } from "@/lib/category";
 import { BackendEvent, eventService } from "@/lib/event";
+import {
+  eventTicketService,
+  formatStartingPrice,
+} from "@/lib/eventTicket";
 
 interface HomeEventItem {
   id: number;
@@ -103,7 +107,10 @@ function getCategoryIcon(name: string): React.ReactNode {
   );
 }
 
-function mapBackendEventsForHome(beEvents: BackendEvent[]): HomeEventItem[] {
+function mapBackendEventsForHome(
+  beEvents: BackendEvent[],
+  priceMap: Record<number, number | null>
+): HomeEventItem[] {
   return beEvents.map((item) => {
     const dateObj = new Date(item.tanggal_mulai);
     const formattedDate = !isNaN(dateObj.getTime())
@@ -114,11 +121,17 @@ function mapBackendEventsForHome(beEvents: BackendEvent[]): HomeEventItem[] {
         })
       : item.tanggal_mulai;
 
+    const hasPriceEntry = Object.prototype.hasOwnProperty.call(
+      priceMap,
+      item.id
+    );
+    const startingPrice = hasPriceEntry ? priceMap[item.id] : undefined;
+
     return {
       id: item.id,
       title: item.nama_konser,
       date: formattedDate,
-      price: "Rp35.000",
+      price: formatStartingPrice(startingPrice),
       organizer:
         item.organizer?.nama_organizer ||
         item.venue?.nama ||
@@ -133,11 +146,17 @@ function mapBackendEventsForHome(beEvents: BackendEvent[]): HomeEventItem[] {
 export default function EventSection() {
   const [rekomendasiOffset, setRekomendasiOffset] = useState(0);
   const [visibleCards, setVisibleCards] = useState(4);
-  const [events, setEvents] = useState<HomeEventItem[]>([]);
+  const [rawEvents, setRawEvents] = useState<BackendEvent[]>([]);
+  const [priceMap, setPriceMap] = useState<Record<number, number | null>>({});
   const [categories, setCategories] = useState<HomeCategoryItem[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const lastEventSigRef = useRef<string | null>(null);
   const lastCategorySigRef = useRef<string | null>(null);
+
+  const events = useMemo(
+    () => mapBackendEventsForHome(rawEvents, priceMap),
+    [rawEvents, priceMap]
+  );
 
   // Progressive scroll-based rendering for Upcoming Events (4 cards per scroll batch)
   const UPCOMING_BATCH = 4;
@@ -193,7 +212,17 @@ export default function EventSection() {
       const sig = eventService.getSignature(beEvents);
       if (sig === lastEventSigRef.current) return;
       lastEventSigRef.current = sig;
-      setEvents(mapBackendEventsForHome(beEvents));
+      setRawEvents(beEvents);
+    };
+
+    const syncPrices = async (beEvents: BackendEvent[]) => {
+      if (beEvents.length === 0) return;
+      const prices = await eventTicketService.getStartingPricesMap(
+        beEvents.map((e) => e.id)
+      );
+      if (isMounted) {
+        setPriceMap((prev) => ({ ...prev, ...prices }));
+      }
     };
 
     const applyCategoriesIfChanged = (beCats: EventCategory[]) => {
@@ -229,6 +258,7 @@ export default function EventSection() {
 
         applyEventsIfChanged(beEvents);
         applyCategoriesIfChanged(beCats);
+        await syncPrices(beEvents);
       } catch (err) {
         console.warn("Backend events fetch failed on Home:", err);
       } finally {
