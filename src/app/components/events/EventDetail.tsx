@@ -1,33 +1,100 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Navbar from "@/app/components/common/Navbar";
 import Footer from "@/app/components/common/Footer";
-import TicketCategoryList from "./TicketCategoryList";
+import TicketCategoryList, { TicketCategory } from "./TicketCategoryList";
 import VenueMap from "./VenueMap";
 import { eventService, BackendEvent } from "@/lib/event";
+import {
+  EventTicket,
+  eventTicketService,
+  formatStartingPrice,
+} from "@/lib/eventTicket";
 
 interface EventDetailProps {
   eventId: string;
 }
 
-export default function EventDetail({ eventId }: EventDetailProps) {
-  const [activeTab, setActiveTab] = useState<"deskripsi" | "syarat">("deskripsi");
-  const [backendEvent, setBackendEvent] = useState<BackendEvent | null>(null);
+function formatEventTime(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
-  // Fetch event detail from backend
+export default function EventDetail({ eventId }: EventDetailProps) {
+  const [activeTab, setActiveTab] = useState<"deskripsi" | "syarat">(
+    "deskripsi"
+  );
+  const [backendEvent, setBackendEvent] = useState<BackendEvent | null>(null);
+  const [eventTickets, setEventTickets] = useState<EventTicket[]>([]);
+  const [loadingEvent, setLoadingEvent] = useState(true);
+  const [loadingTickets, setLoadingTickets] = useState(true);
+
   useEffect(() => {
     let isMounted = true;
+
     const fetchDetail = async () => {
-      try {
-        const data = await eventService.getById(eventId);
-        if (data && isMounted) {
-          setBackendEvent(data);
-        }
-      } catch (err) {
-        console.warn("Backend fetch failed, using fallback display data:", err);
+      // Wait a microtask so cache hydration does not synchronously trigger setState in useEffect
+      const [cachedEvent, cachedTickets] = await Promise.all([
+        Promise.resolve(eventService.getCachedById(eventId)),
+        Promise.resolve(eventTicketService.getCachedByEventId(eventId)),
+      ]);
+
+      if (!isMounted) return;
+
+      if (cachedEvent) {
+        setBackendEvent(cachedEvent);
+        setLoadingEvent(false);
+      } else {
+        setBackendEvent(null);
+        setLoadingEvent(true);
       }
+
+      if (cachedTickets) {
+        setEventTickets(cachedTickets);
+        setLoadingTickets(false);
+      } else {
+        setEventTickets([]);
+        setLoadingTickets(true);
+      }
+
+      const eventPromise = (async () => {
+        try {
+          const eventData = await eventService.getById(eventId);
+          if (isMounted && eventData) {
+            setBackendEvent(eventData);
+          }
+        } catch (err) {
+          console.warn("Failed to load event detail:", err);
+        } finally {
+          if (isMounted) {
+            setLoadingEvent(false);
+          }
+        }
+      })();
+
+      const ticketsPromise = (async () => {
+        try {
+          const ticketList = await eventTicketService.getByEventId(eventId);
+          if (isMounted) {
+            setEventTickets(ticketList);
+          }
+        } catch (err) {
+          console.warn("Failed to load event tickets:", err);
+        } finally {
+          if (isMounted) {
+            setLoadingTickets(false);
+          }
+        }
+      })();
+
+      await Promise.all([eventPromise, ticketsPromise]);
     };
 
     fetchDetail();
@@ -36,29 +103,119 @@ export default function EventDetail({ eventId }: EventDetailProps) {
     };
   }, [eventId]);
 
-  // Fallback defaults matching the user's screenshot "Simak Siar Vol 37"
-  const title = backendEvent?.nama_konser || (eventId === "2" ? "FastTix Music Festival" : "Simak Siar Vol 37");
-  const categoryName = backendEvent?.category?.nama_kategori || "Musik";
-  const organizerName = backendEvent?.organizer?.nama_organizer || (eventId === "2" ? "FastTix Organizer" : "Simak Siar");
-  
-  // Date formatting
-  const formattedDate = backendEvent?.tanggal_mulai
+  const mappedTickets: TicketCategory[] = useMemo(() => {
+    return eventTickets.map((t) => {
+      const remaining = Math.max(0, t.kuota - t.terjual);
+      return {
+        id: t.id,
+        name: t.kategori?.nama_kategori || `Tiket #${t.id}`,
+        price: t.harga,
+        description: t.kategori?.deskripsi || "",
+        available: remaining > 0,
+        quota: t.kuota,
+        sold: t.terjual,
+        remainingQuota: remaining,
+        venueAreaName: t.venue_area?.nama_area,
+        venueAreaType: t.venue_area?.tipe,
+        maxPerOrder: 5,
+      };
+    });
+  }, [eventTickets]);
+
+  const lowestPrice = useMemo(() => {
+    if (eventTickets.length === 0) return null;
+    return eventTickets.reduce(
+      (min, t) => (t.harga < min ? t.harga : min),
+      eventTickets[0].harga
+    );
+  }, [eventTickets]);
+
+  if (loadingEvent) {
+    return (
+      <div className="min-h-screen bg-[#FDFDFD] flex flex-col justify-between text-slate-800">
+        <Navbar />
+        <main className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 py-8 flex-1">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-7 xl:col-span-8 space-y-5">
+              <div className="h-6 w-28 rounded-full bg-slate-100 animate-pulse" />
+              <div className="h-10 w-3/4 rounded-lg bg-slate-100 animate-pulse" />
+              <div className="h-64 rounded-2xl bg-slate-100 animate-pulse" />
+            </div>
+            <div className="lg:col-span-5 xl:col-span-4">
+              <div className="h-96 rounded-2xl bg-slate-100 animate-pulse" />
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!backendEvent) {
+    return (
+      <div className="min-h-screen bg-[#FDFDFD] flex flex-col justify-between text-slate-800">
+        <Navbar />
+        <main className="max-w-[1240px] w-full mx-auto px-4 sm:px-6 py-16 flex-1 flex items-center justify-center">
+          <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-4 shadow-xs">
+            <h1 className="text-xl font-bold text-slate-900">
+              Acara Tidak Ditemukan
+            </h1>
+            <p className="text-sm text-slate-500">
+              Acara yang kamu cari tidak tersedia atau sudah dihapus.
+            </p>
+            <Link
+              href="/explore"
+              className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#1D63E8] hover:bg-[#1650c4] text-white text-sm font-semibold transition"
+            >
+              Jelajahi Acara Lainnya
+            </Link>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  const title = backendEvent.nama_konser;
+  const categoryName = backendEvent.category?.nama_kategori || "Event";
+  const organizerName =
+    backendEvent.organizer?.nama_organizer || "FastTix Partner";
+
+  const formattedDate = backendEvent.tanggal_mulai
     ? new Date(backendEvent.tanggal_mulai).toLocaleDateString("id-ID", {
         day: "2-digit",
         month: "long",
         year: "numeric",
       })
-    : "03 Desember 2026";
+    : "-";
 
-  const timeRange = "18:00 - 23:00 WIB";
+  const startTimeStr = formatEventTime(backendEvent.tanggal_mulai);
+  const endTimeStr = formatEventTime(backendEvent.tanggal_selesai);
+  const timeRange = startTimeStr
+    ? endTimeStr
+      ? `${startTimeStr} - ${endTimeStr} WIB`
+      : `${startTimeStr} WIB`
+    : "-";
 
-  const venueName = backendEvent?.venue?.nama || "Gedung Societet Militaire, Taman Budaya Yogyakarta";
-  const venueLocation = backendEvent?.venue?.kota
-    ? `${backendEvent.venue.nama}, ${backendEvent.venue.alamat || ""}, ${backendEvent.venue.kota}, ${backendEvent.venue.provinsi || ""}`
-    : "Gedung Societet Militaire, Taman Budaya Yogyakarta, Kota Yogyakarta, Daerah Istimewa Yogyakarta";
+  const venueName = backendEvent.venue?.nama || "Lokasi akan diumumkan";
+  const venueLocation = backendEvent.venue
+    ? [
+        backendEvent.venue.nama,
+        backendEvent.venue.alamat,
+        backendEvent.venue.kota,
+        backendEvent.venue.provinsi,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "Lokasi akan diumumkan lebih lanjut";
 
-  const priceFormatted = "Rp35.000";
-  const priceNumber = 35000;
+  const priceFormatted = formatStartingPrice(
+    loadingTickets && eventTickets.length === 0 ? undefined : lowestPrice
+  );
+
+  const performerNames = (backendEvent.performers || [])
+    .map((p) => p.singer?.nama_penyanyi || p.band?.nama_band)
+    .filter((name): name is string => Boolean(name));
 
   return (
     <div className="min-h-screen bg-[#FDFDFD] flex flex-col justify-between text-slate-800">
@@ -80,13 +237,9 @@ export default function EventDetail({ eventId }: EventDetailProps) {
           </span>
         </nav>
 
-        {/* 2-Column Responsive Layout matching Artatix / FastTix Screenshot */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* ================= LEFT COLUMN: Event Info, Tabs, Deskripsi, Syarat ================= */}
+          {/* ================= LEFT COLUMN ================= */}
           <div className="lg:col-span-7 xl:col-span-8 space-y-6">
-            
-            {/* 1. Category Tag */}
             <div>
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-blue-50 text-[#1D63E8] border border-blue-100 text-xs font-semibold">
                 <svg
@@ -99,22 +252,19 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                 {categoryName}
               </span>
 
-              {/* Event Title */}
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-slate-900 mt-3 tracking-tight leading-tight">
                 {title}
               </h1>
             </div>
 
-            {/* 2. Penyelenggara (Organizer) */}
+            {/* Organizer */}
             <div>
               <h2 className="text-xs text-slate-400 font-semibold tracking-wider uppercase mb-2">
                 Penyelenggara
               </h2>
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#DE2828] text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
-                  <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14.5v-9l6 4.5-6 4.5z"/>
-                  </svg>
+                <div className="w-8 h-8 rounded-lg bg-[#1D63E8] text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
+                  {organizerName.charAt(0).toUpperCase()}
                 </div>
                 <span className="text-sm font-bold text-slate-900">
                   {organizerName}
@@ -122,39 +272,26 @@ export default function EventDetail({ eventId }: EventDetailProps) {
               </div>
             </div>
 
-            {/* 3. Media Sosial */}
-            <div>
-              <h2 className="text-xs text-slate-400 font-semibold tracking-wider uppercase mb-2">
-                Media Sosial
-              </h2>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50/70 hover:bg-blue-100 text-[#1D63E8] text-xs font-semibold border border-blue-100 transition"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                  </svg>
-                  <span>Instagram</span>
-                </a>
-
-                <a
-                  href="https://tiktok.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50/70 hover:bg-blue-100 text-[#1D63E8] text-xs font-semibold border border-blue-100 transition"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.24 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/>
-                  </svg>
-                  <span>TikTok</span>
-                </a>
+            {/* Performers Lineup */}
+            {performerNames.length > 0 && (
+              <div>
+                <h2 className="text-xs text-slate-400 font-semibold tracking-wider uppercase mb-2">
+                  Pengisi Acara
+                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {performerNames.map((name) => (
+                    <span
+                      key={name}
+                      className="inline-flex items-center px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* 4. Tab Navigation matching screenshot */}
+            {/* Tab Navigation */}
             <div className="border-b border-slate-200 mt-8">
               <div className="flex items-center gap-8 text-sm font-bold">
                 <button
@@ -177,124 +314,100 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                       : "border-transparent text-slate-400 hover:text-slate-600"
                   }`}
                 >
-                  Syarat & Ketentuan
+                  Syarat &amp; Ketentuan
                 </button>
               </div>
             </div>
 
-            {/* 5. Deskripsi Section */}
-            <section className={activeTab === "deskripsi" ? "block" : "hidden sm:block"}>
+            {/* Deskripsi Section */}
+            <section
+              className={
+                activeTab === "deskripsi" ? "block" : "hidden sm:block"
+              }
+            >
               <h3 className="text-base font-bold text-slate-900 mb-3">
                 Deskripsi
               </h3>
-              <div className="text-[13px] leading-relaxed text-slate-600 space-y-4 text-justify">
-                {backendEvent?.deskripsi ? (
+              <div className="text-[13px] leading-relaxed text-slate-600 space-y-4 whitespace-pre-line">
+                {backendEvent.deskripsi ? (
                   <p>{backendEvent.deskripsi}</p>
                 ) : (
-                  <>
-                    <p>
-                      Geliat industri musik Yogyakarta mulai mengeluarkan taringnya. Hal ini disambut baik simbiosis mutualisme yang berpadu-padan antara musisi-musisi representatif dan basis-basis penggemar yang militan. Bagaikan lantunan nada Tak Lelo Ledung, ekosistem yang mulai berkobar ini harus dijaga, dirawat, dan dikembangkan bersama, sehingga spirit ini mampu membawa dampak positif bagi para penggiat musik yang terlibat di dalamnya.
-                    </p>
-                    <p>
-                      Menilik urgensi tersebut, Hectic Creative dengan spirit yang setara, hadir dengan tajuk Simak Siar Gigs untuk industri musik Yogyakarta. Acara ini akan menjadi wadah dan ruang jalinan relasi bagi seluruh warga. Jalinan relasi yang terbangun diharapkan bersifat timbal balik, ditonton-menonton, dinikmati-menikmati, dibagikan-membagikan. Melalui Simak Siar Gigs, bersama kita menciptakan ekosistem musik yang sehat di Yogyakarta. Menyimak dan menyiarkan dengan lantang.
-                    </p>
-                  </>
+                  <p className="text-slate-400 italic">
+                    Belum ada deskripsi untuk acara ini.
+                  </p>
                 )}
               </div>
             </section>
 
-            {/* 6. Syarat & Ketentuan Section */}
-            <section className={activeTab === "syarat" ? "block pt-2" : "hidden sm:block pt-4"}>
+            {/* Syarat & Ketentuan Section */}
+            <section
+              className={
+                activeTab === "syarat" ? "block pt-2" : "hidden sm:block pt-4"
+              }
+            >
               <h3 className="text-base font-bold text-slate-900 mb-3">
-                Syarat & Ketentuan
+                Syarat &amp; Ketentuan
               </h3>
-              
+
               <ol className="list-decimal pl-4 text-[12px] leading-relaxed text-slate-600 space-y-2.5 text-justify marker:text-slate-500 marker:font-semibold">
-                <li>Entry Pass yang valid adalah yang dibeli melalui official website.</li>
+                <li>
+                  Entry Pass yang valid adalah yang dibeli melalui official
+                  website.
+                </li>
                 <li>Satu Entry Pass berlaku untuk satu orang.</li>
-                <li>Panitia dan Promotor tidak bertanggung jawab/tidak ada penggantian kerugian atas pembelian tiket acara melalui calo/tempat/kanal/platform/yang bukan mitra resmi penjualan tiket {title}.</li>
-                <li>Tiket yang hilang/dicuri tidak akan diganti atau diterbitkan ulang. Meskipun anda memiliki bukti pembelian. Tiket kalian merupakan tanggung jawab kalian.</li>
-                <li>Panitia acara, Promotor, dan Pengisi Acara tidak bertanggung jawab atas biaya transportasi atau akomodasi yang telah dikeluarkan penonton untuk mengunjungi acara jika seandainya acara harus dibatalkan atau dipindahkan ke hari dan/atau waktu lain.</li>
-                <li>Dalam keadaan-keadaan kahar seperti bencana alam, kerusuhan, perang, wabah, dan semua keadaan darurat yang diumumkan secara resmi oleh Pemerintah. Panitia/penyelenggara/promotor berhak untuk membatalkan dan/atau merubah waktu acara dan tata letak tempat tanpa pemberitahuan sebelumnya.</li>
-                <li>Panitia/Penyelenggara/Promotor berhak untuk merevisi waktu acara, tata letak tempat dan kapasitas penonton tanpa pemberitahuan sebelumnya.</li>
-                <li>Jika acara dibatalkan, Promotor harus mengembalikan uang pembelian tiket yang sudah dibeli dengan jangka waktu yang akan diinfokan lebih lanjut oleh Promotor, tetapi akan dipotong biaya bank, biaya lain-lain dan pembayaran lain yang mungkin dikenakan untuk mentransfer uang kembali ke pelanggan.</li>
-                <li>Panitia acara/penanggung jawab tempat acara, promotor, dan pengisi acara tidak bertanggung jawab atas hilangnya barang-barang pribadi para penonton atau kejadian-kejadian yang mengakibatkan cedera di semua area acara selama acara berlangsung, apapun alasannya.</li>
-                <li>Harap membawa kartu ID asli dan e-Ticket saat melakukan penukaran tiket.</li>
-                <li>Kami menyarankan agar para penonton menggunakan transportasi online saat datang ke {title}.</li>
                 <li>
-                  Promotor berhak untuk:
-                  <ul className="list-disc pl-5 mt-1 space-y-1">
-                    <li>Melarang penonton masuk jika Entry Pass telah digunakan oleh orang lain.</li>
-                    <li>Melarang penonton masuk ke area {title} jika Entry Pass yang digunakan tidak valid.</li>
-                    <li>Memproses atau mengajukan hukuman, baik perdata maupun pidana, terhadap pengunjung yang mendapatkan Entry Pass secara tidak sah, termasuk ditemukannya memalsukan dan menggandakan Entry Pass yang sah atau memperoleh Entry Pass dengan cara yang tidak sesuai dengan prosedur.</li>
-                  </ul>
-                </li>
-                <li>Penyelenggara mengambil tindakan tegas, dan berhak mengeluarkan pengunjung dari {title} jika tidak mematuhi protokol kesehatan yang telah diterapkan.</li>
-                <li>
-                  Barang yang boleh dibawa kedalam venue:
-                  <ul className="list-disc pl-5 mt-1 space-y-1">
-                    <li>Membawa kartu identitas dan uang pribadi</li>
-                    <li>Membawa bukti tiket/tanda masuk</li>
-                    <li>Membawa masker dan hand sanitizer</li>
-                    <li>Membawa obat-obatan pribadi</li>
-                    <li>Membawa handphone / perangkat komunikasi</li>
-                  </ul>
+                  Panitia dan Promotor tidak bertanggung jawab atas pembelian
+                  tiket acara melalui mitra tidak resmi {title}.
                 </li>
                 <li>
-                  Barang yang tidak diperbolehkan dibawa kedalam {title}:
-                  <ul className="list-disc pl-5 mt-1 space-y-1">
-                    <li>Makanan dan minuman dari luar ke dalam area {title}.</li>
-                    <li>Kamera profesional seperti Drone, SLR, DSLR.</li>
-                    <li>Tongsis atau Selfie Stick.</li>
-                    <li>Obat-obatan terlarang, psikotropika, atau barang yang mengandung zat berbahaya lainnya.</li>
-                    <li>Senjata tajam/api, bahan peledak, dan benda-benda yang dilarang menurut ketentuan peraturan perundang-undangan yang berlaku.</li>
-                    <li>Cairan dan benda yang mudah terbakar.</li>
-                    <li>Tas atau ransel berukuran besar.</li>
-                    <li>Laser dan pointer.</li>
-                    <li>Barang yang berbahaya untuk orang lain maupun diri sendiri walaupun tidak disebutkan pada peraturan diatas.</li>
-                  </ul>
+                  Tiket yang hilang/dicuri tidak akan diganti atau diterbitkan
+                  ulang.
                 </li>
-                <li>Pihak promotor/penyelenggara acara berhak mengambil, menyita dan tidak mengembalikan kepada penonton jika ditemukannya barang terlarang saat pengecekan barang.</li>
-                <li>Dilarang membuat kerusuhan dalam situasi apapun di dalam area {title}.</li>
+                <li>
+                  Harap membawa kartu ID asli dan e-Ticket saat melakukan
+                  penukaran tiket di lokasi acara.
+                </li>
+                <li>
+                  Dilarang membawa makanan/minuman dari luar, senjata
+                  tajam/api, serta benda berbahaya ke dalam area {title}.
+                </li>
               </ol>
 
-              {/* Legal disclaimer statement at bottom */}
-              <div className="mt-8 p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] font-bold text-slate-800 leading-relaxed uppercase space-y-2">
+              <div className="mt-6 p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] font-bold text-slate-800 leading-relaxed uppercase">
                 <p>
-                  SAYA TELAH MEMBACA DAN MEMAHAMI SYARAT DAN KETENTUAN PEMBELIAN DAN PENGGUNAAN ENTRY PASS DI ATAS. DAN JIKA ADA PERUBAHAN ATURAN PROMOTOR, AKAN SEGERA DIINFORMASIKAN DI AKUN MEDIA SOSIAL PROMOTOR.
-                </p>
-                <p>
-                  DAN SAYA MEMBERIKAN PERSETUJUAN SAYA UNTUK DIKONTRAKKAN SECARA HUKUM DENGAN SYARAT DAN KETENTUAN.
+                  Dengan membeli tiket, pengunjung dianggap telah membaca dan
+                  menyetujui seluruh syarat &amp; ketentuan penyelenggara acara.
                 </p>
               </div>
             </section>
 
-            {/* 7. Venue Map Component */}
-            <div className="pt-4">
-              <VenueMap
-                venueName={venueName}
-                city={backendEvent?.venue?.kota || "Kota Yogyakarta"}
-                province={backendEvent?.venue?.provinsi || "Daerah Istimewa Yogyakarta"}
-              />
-            </div>
+            {/* Venue Map Component */}
+            {backendEvent.venue && (
+              <div className="pt-4">
+                <VenueMap
+                  venueName={backendEvent.venue.nama}
+                  address={backendEvent.venue.alamat || ""}
+                  city={backendEvent.venue.kota || ""}
+                  province={backendEvent.venue.provinsi || ""}
+                />
+              </div>
+            )}
 
-            {/* 8. Ticket Category Selection Box */}
+            {/* Ticket Category Selection Box */}
             <div id="pilihan-tiket" className="pt-4">
               <TicketCategoryList
+                categories={mappedTickets}
+                loading={loadingTickets}
+                salesOpen={Boolean(backendEvent.penjualan_dibuka)}
                 eventName={title}
-                basePrice={priceNumber}
               />
             </div>
           </div>
 
-          {/* ================= RIGHT COLUMN: Sticky Event Poster, Detail, & CTA ================= */}
+          {/* ================= RIGHT COLUMN ================= */}
           <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 space-y-4">
-            
-            {/* Event Card Container */}
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-[0_4px_20px_rgba(0,0,0,0.06)] overflow-hidden">
-              
-              {/* Event Poster Visual Box */}
-              {backendEvent?.foto ? (
+              {backendEvent.foto ? (
                 <div className="w-full aspect-[16/10] bg-slate-900 relative overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -305,37 +418,31 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                 </div>
               ) : (
                 <div className="w-full aspect-[16/10] bg-[#111111] relative overflow-hidden flex flex-col justify-between p-5 text-white">
-                  {/* Background decorative artwork / concert vibe */}
                   <div
                     className="absolute inset-0 opacity-80"
                     style={{
                       background:
-                        "radial-gradient(circle at 80% 20%, #E65100 0%, #B71C1C 40%, #1A1A1A 85%)",
+                        "radial-gradient(circle at 80% 20%, #1D63E8 0%, #152D9C 45%, #0F172A 90%)",
                     }}
                   />
 
-                  {/* Hand-drawn / street-art style concert graphic representation */}
                   <div className="relative z-10 flex items-start justify-between">
-                    <div className="bg-black/60 backdrop-blur-xs border border-white/20 px-3 py-1.5 rounded-lg text-left">
-                      <span className="text-[18px] font-black tracking-wider block uppercase font-mono text-amber-300">
+                    <div className="bg-black/50 backdrop-blur-xs border border-white/20 px-3 py-1.5 rounded-lg text-left">
+                      <span className="text-[16px] font-black tracking-wider block uppercase text-amber-300">
                         {title}
                       </span>
                       <span className="text-[10px] text-white/80 uppercase font-semibold">
-                        Live Performance
+                        Live Event
                       </span>
                     </div>
-
-                    <span className="text-[11px] font-extrabold bg-[#F59E0B] text-slate-950 px-2.5 py-1 rounded-md shadow-xs">
-                      HTM 35k
-                    </span>
                   </div>
 
                   <div className="relative z-10 text-right space-y-0.5 mt-8">
                     <p className="text-xs font-bold tracking-tight text-white/90">
-                      Kamis, {formattedDate}
+                      {formattedDate}
                     </p>
                     <p className="text-[11px] text-white/70 truncate">
-                      {venueName.split(",")[0]}
+                      {venueName}
                     </p>
                     <p className="text-[10px] font-semibold text-amber-400">
                       Official Ticket via FastTix
@@ -351,42 +458,82 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                 </h3>
 
                 <div className="space-y-3 text-xs text-slate-600">
-                  {/* Date */}
                   <div className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#1D63E8] flex items-center justify-center shrink-0">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <rect
+                          x="3"
+                          y="4"
+                          width="18"
+                          height="18"
+                          rx="2"
+                          ry="2"
+                        />
                         <line x1="16" y1="2" x2="16" y2="6" />
                         <line x1="8" y1="2" x2="8" y2="6" />
                         <line x1="3" y1="10" x2="21" y2="10" />
                       </svg>
                     </div>
                     <div>
-                      <p className="font-semibold text-slate-800">{formattedDate}</p>
-                      <p className="text-[11px] text-slate-400">Pukul {timeRange}</p>
+                      <p className="font-semibold text-slate-800">
+                        {formattedDate}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Pukul {timeRange}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Time */}
                   <div className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#1D63E8] flex items-center justify-center shrink-0">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
                         <circle cx="12" cy="12" r="10" />
                         <polyline points="12 6 12 12 16 14" />
                       </svg>
                     </div>
                     <div>
-                      <p className="font-semibold text-slate-800">{timeRange}</p>
-                      <p className="text-[11px] text-slate-400">Open Gate 17:00 WIB</p>
+                      <p className="font-semibold text-slate-800">
+                        {timeRange}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {backendEvent.penjualan_dibuka
+                          ? "Penjualan Tiket Dibuka"
+                          : "Penjualan Tiket Ditutup"}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Location */}
                   <div className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-lg bg-blue-50 text-[#1D63E8] flex items-center justify-center shrink-0">
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <svg
+                        className="w-4 h-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                        />
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                        />
                       </svg>
                     </div>
                     <div>
@@ -398,7 +545,7 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                 </div>
               </div>
 
-              {/* Price and CTA Booking Box matching screenshot */}
+              {/* Price and CTA */}
               <div className="p-5 bg-slate-50/70 flex items-center justify-between gap-4">
                 <div>
                   <span className="text-[11px] text-slate-500 font-medium block">
@@ -414,8 +561,18 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                   className="px-6 py-2.5 rounded-xl bg-[#1D63E8] hover:bg-[#1650c4] text-white font-bold text-xs shadow-md hover:shadow-lg transition cursor-pointer flex items-center gap-1.5"
                 >
                   <span>Pesan Sekarang</span>
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                  <svg
+                    className="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 5l7 7-7 7"
+                    />
                   </svg>
                 </a>
               </div>
@@ -424,17 +581,30 @@ export default function EventDetail({ eventId }: EventDetailProps) {
             {/* Security Guarantee Box */}
             <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-blue-100 text-[#1D63E8] flex items-center justify-center shrink-0">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+                  />
                 </svg>
               </div>
               <div className="text-xs">
-                <p className="font-bold text-slate-800">Garansi 100% Tiket Resmi</p>
-                <p className="text-[11px] text-slate-500">Tiket langsung terbit & terverifikasi dengan QR Code unik.</p>
+                <p className="font-bold text-slate-800">
+                  Garansi 100% Tiket Resmi
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Tiket langsung terbit &amp; terverifikasi dengan QR Code unik.
+                </p>
               </div>
             </div>
           </div>
-
         </div>
       </main>
 
