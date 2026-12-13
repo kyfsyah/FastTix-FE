@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import { BackendEvent, EventPayload, eventService } from "@/lib/event";
 import { EventCategory } from "@/lib/category";
 import { Singer } from "@/lib/singer";
 import { Band } from "@/lib/band";
 import { Venue } from "@/lib/venue";
+import PhotoUploadField from "../common/PhotoUploadField";
 
 export const EVENT_STATUSES = [
   "draft",
@@ -143,79 +144,21 @@ export default function EventFormModal({
     }
     return todayMin;
   });
-  const [posterPreviewUrl, setPosterPreviewUrl] = useState<string>(
-    () => editingEvent?.foto || ""
-  );
-  const [posterFileName, setPosterFileName] = useState<string>("");
-  const [isDraggingPoster, setIsDraggingPoster] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const posterInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    return () => {
-      if (posterPreviewUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(posterPreviewUrl);
-      }
-    };
-  }, [posterPreviewUrl]);
 
   const toggleId = (list: number[], id: number) =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
-  const handlePosterFile = (file: File) => {
-    setError(null);
-
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "image/gif",
-    ];
-    if (!allowedTypes.includes(file.type)) {
-      setError("Invalid image format. Please upload JPG, PNG, WebP, or GIF.");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Poster image must be 5 MB or smaller.");
-      return;
-    }
-
-    const previewUrl = URL.createObjectURL(file);
-    setPosterPreviewUrl(previewUrl);
-    setPosterFileName(file.name);
-
-    if (posterInputRef.current) {
-      posterInputRef.current.value = "";
-    }
-  };
-
-  const handleRemovePoster = () => {
-    setPosterPreviewUrl("");
-    setPosterFileName("");
-    setForm((prev) => ({ ...prev, foto: "" }));
-  };
-
-  const handlePosterInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      handlePosterFile(file);
-    }
-  };
-
-  const handlePosterDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDraggingPoster(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      handlePosterFile(file);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (uploadingPoster) {
+      setError("Please wait until poster upload finishes.");
+      return;
+    }
 
     if (!form.nama_konser.trim()) {
       setError("Event title is required");
@@ -248,7 +191,7 @@ export default function EventFormModal({
       status: form.status,
       penjualan_dibuka: form.penjualan_dibuka,
       deskripsi: form.deskripsi.trim() || undefined,
-      foto: form.foto.trim() || undefined,
+      foto: form.foto.trim() || (editingEvent ? "" : undefined),
       performers: [
         ...form.singerIds.map((singer_id) => ({ singer_id })),
         ...form.bandIds.map((band_id) => ({ band_id })),
@@ -459,99 +402,15 @@ export default function EventFormModal({
             )}
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Poster Image
-            </label>
-
-            <input
-              ref={posterInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={handlePosterInputChange}
-              className="hidden"
-            />
-
-            {posterPreviewUrl ? (
-              <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
-                <div className="relative w-full aspect-[2.1/1] bg-slate-100 overflow-hidden">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={posterPreviewUrl}
-                    alt="Event poster preview"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 border-t border-slate-200/80 bg-white">
-                  <span className="text-xs text-slate-500 truncate">
-                    {posterFileName || "Poster selected"}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => posterInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer"
-                    >
-                      Change Image
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRemovePoster}
-                      className="px-3 py-1.5 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium transition cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => posterInputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    posterInputRef.current?.click();
-                  }
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDraggingPoster(true);
-                }}
-                onDragLeave={() => setIsDraggingPoster(false)}
-                onDrop={handlePosterDrop}
-                className={`w-full rounded-xl border-2 border-dashed px-4 py-7 flex flex-col items-center justify-center text-center transition cursor-pointer ${
-                  isDraggingPoster
-                    ? "border-[#1D63E8] bg-blue-50/50"
-                    : "border-slate-300 hover:border-[#1D63E8]/70 hover:bg-slate-50/80"
-                }`}
-              >
-                <div className="w-10 h-10 rounded-full bg-[#EEF4FF] text-[#1D63E8] flex items-center justify-center mb-2.5">
-                  <svg
-                    className="w-5 h-5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
-                </div>
-                <p className="text-sm font-semibold text-slate-800">
-                  Click to upload or drag &amp; drop
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  JPG, PNG, WebP, or GIF (max. 5 MB)
-                </p>
-              </div>
-            )}
-          </div>
+          <PhotoUploadField
+            label="Poster Image"
+            value={form.foto}
+            target="event-photo"
+            organizerId={form.organizer_id || editingEvent?.organizer_id}
+            onChange={(url) => setForm((prev) => ({ ...prev, foto: url }))}
+            onUploadingChange={setUploadingPoster}
+            onError={(msg) => setError(msg)}
+          />
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -643,10 +502,14 @@ export default function EventFormModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || uploadingPoster}
               className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer disabled:opacity-50"
             >
-              {submitting ? "Saving..." : "Save"}
+              {uploadingPoster
+                ? "Uploading Poster..."
+                : submitting
+                  ? "Saving..."
+                  : "Save"}
             </button>
           </div>
         </form>
