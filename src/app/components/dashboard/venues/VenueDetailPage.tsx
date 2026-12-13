@@ -1,0 +1,896 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  SeatPaginationMeta,
+  Venue,
+  VenueArea,
+  VenueSeat,
+  venueService,
+} from "@/lib/venue";
+import TableActionMenu from "../common/TableActionMenu";
+
+interface VenueDetailPageProps {
+  venueId: number;
+}
+
+interface AreaFormState {
+  nama_area: string;
+  tipe: "standing" | "seating";
+  kapasitas: string;
+}
+
+interface SeatFormState {
+  nomor_kursi: string;
+  baris: string;
+}
+
+const EMPTY_AREA_FORM: AreaFormState = {
+  nama_area: "",
+  tipe: "seating",
+  kapasitas: "",
+};
+
+const EMPTY_SEAT_FORM: SeatFormState = {
+  nomor_kursi: "",
+  baris: "",
+};
+
+export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [areas, setAreas] = useState<VenueArea[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Area CRUD modal states
+  const [isAreaModalOpen, setIsAreaModalOpen] = useState(false);
+  const [editingArea, setEditingArea] = useState<VenueArea | null>(null);
+  const [viewingArea, setViewingArea] = useState<VenueArea | null>(null);
+  const [areaForm, setAreaForm] = useState<AreaFormState>(EMPTY_AREA_FORM);
+  const [submittingArea, setSubmittingArea] = useState(false);
+  const [deletingAreaId, setDeletingAreaId] = useState<number | null>(null);
+
+  // Selected area & paginated seats panel
+  const [selectedArea, setSelectedArea] = useState<VenueArea | null>(null);
+  const [seats, setSeats] = useState<VenueSeat[]>([]);
+  const [seatPagination, setSeatPagination] = useState<SeatPaginationMeta>({
+    page: 1,
+    limit: 20,
+    total: 0,
+    total_pages: 0,
+  });
+  const [loadingSeats, setLoadingSeats] = useState(false);
+
+  // Seat CRUD modal states
+  const [isSeatModalOpen, setIsSeatModalOpen] = useState(false);
+  const [editingSeat, setEditingSeat] = useState<VenueSeat | null>(null);
+  const [viewingSeat, setViewingSeat] = useState<VenueSeat | null>(null);
+  const [seatForm, setSeatForm] = useState<SeatFormState>(EMPTY_SEAT_FORM);
+  const [submittingSeat, setSubmittingSeat] = useState(false);
+  const [deletingSeatId, setDeletingSeatId] = useState<number | null>(null);
+
+  const loadSeats = useCallback(async (areaId: number, page = 1) => {
+    try {
+      setLoadingSeats(true);
+      const res = await venueService.getSeats(areaId, page, 20);
+      setSeats(res.data);
+      setSeatPagination(res.pagination);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load venue seats"
+      );
+    } finally {
+      setLoadingSeats(false);
+    }
+  }, []);
+
+  const loadVenueAndAreas = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [venueData, areaList] = await Promise.all([
+        venueService.getById(venueId),
+        venueService.getAreas(venueId, { throwOnError: true }),
+      ]);
+      setVenue(venueData);
+      setAreas(areaList);
+      setSelectedArea((prev) => {
+        if (prev) {
+          const match = areaList.find((a) => a.id === prev.id);
+          if (match) return match;
+        }
+        return areaList[0] || null;
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load venue details"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [venueId]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const [venueData, areaList] = await Promise.all([
+          venueService.getById(venueId),
+          venueService.getAreas(venueId, { throwOnError: true }),
+        ]);
+
+        if (!cancelled) {
+          setVenue(venueData);
+          setAreas(areaList);
+          setSelectedArea(areaList[0] || null);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load venue details"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [venueId]);
+
+  const selectedAreaId = selectedArea?.id ?? null;
+
+  useEffect(() => {
+    if (!selectedAreaId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingSeats(true);
+        const res = await venueService.getSeats(selectedAreaId, 1, 20);
+        if (!cancelled) {
+          setSeats(res.data);
+          setSeatPagination(res.pagination);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load venue seats"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingSeats(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAreaId]);
+
+  const openCreateAreaModal = () => {
+    setEditingArea(null);
+    setAreaForm(EMPTY_AREA_FORM);
+    setError(null);
+    setSuccess(null);
+    setIsAreaModalOpen(true);
+  };
+
+  const openEditAreaModal = (area: VenueArea) => {
+    setEditingArea(area);
+    setAreaForm({
+      nama_area: area.nama_area,
+      tipe: area.tipe === "standing" ? "standing" : "seating",
+      kapasitas: String(area.kapasitas),
+    });
+    setError(null);
+    setSuccess(null);
+    setIsAreaModalOpen(true);
+  };
+
+  const handleAreaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    const cleanName = areaForm.nama_area.trim();
+    const capNum = Number(areaForm.kapasitas);
+
+    if (!cleanName) {
+      setError("Area name is required.");
+      return;
+    }
+    if (!Number.isInteger(capNum) || capNum <= 0) {
+      setError("Area capacity must be a positive whole number.");
+      return;
+    }
+
+    try {
+      setSubmittingArea(true);
+      if (editingArea) {
+        const res = await venueService.updateArea(editingArea.id, {
+          nama_area: cleanName,
+          tipe: areaForm.tipe,
+          kapasitas: capNum,
+        });
+        setSuccess(res.message || "Venue area updated successfully");
+      } else {
+        const res = await venueService.createArea(venueId, {
+          nama_area: cleanName,
+          tipe: areaForm.tipe,
+          kapasitas: capNum,
+        });
+        setSuccess(res.message || "Venue area added successfully");
+      }
+      setIsAreaModalOpen(false);
+      await loadVenueAndAreas();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to save venue area"
+      );
+    } finally {
+      setSubmittingArea(false);
+    }
+  };
+
+  const handleDeleteArea = async (area: VenueArea) => {
+    if (!window.confirm(`Delete venue area "${area.nama_area}"?`)) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+
+    try {
+      setDeletingAreaId(area.id);
+      const res = await venueService.deleteArea(area.id);
+      setSuccess(res.message || "Venue area deleted successfully");
+      await loadVenueAndAreas();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete venue area"
+      );
+    } finally {
+      setDeletingAreaId(null);
+    }
+  };
+
+  const openCreateSeatModal = () => {
+    if (!selectedArea) return;
+    setEditingSeat(null);
+    setSeatForm(EMPTY_SEAT_FORM);
+    setError(null);
+    setSuccess(null);
+    setIsSeatModalOpen(true);
+  };
+
+  const openEditSeatModal = (seat: VenueSeat) => {
+    setEditingSeat(seat);
+    setSeatForm({
+      nomor_kursi: seat.nomor_kursi,
+      baris: seat.baris || "",
+    });
+    setError(null);
+    setSuccess(null);
+    setIsSeatModalOpen(true);
+  };
+
+  const handleSeatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedArea) return;
+
+    setError(null);
+    setSuccess(null);
+
+    const cleanNomor = seatForm.nomor_kursi.trim();
+    if (!cleanNomor) {
+      setError("Seat number is required.");
+      return;
+    }
+
+    try {
+      setSubmittingSeat(true);
+      if (editingSeat) {
+        const res = await venueService.updateSeat(editingSeat.id, {
+          nomor_kursi: cleanNomor,
+          baris: seatForm.baris.trim() || null,
+        });
+        setSuccess(res.message || "Seat updated successfully");
+      } else {
+        const res = await venueService.createSeat(selectedArea.id, {
+          nomor_kursi: cleanNomor,
+          baris: seatForm.baris.trim() || null,
+        });
+        setSuccess(res.message || "Seat added successfully");
+      }
+      setIsSeatModalOpen(false);
+      await loadSeats(selectedArea.id, seatPagination.page || 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save seat");
+    } finally {
+      setSubmittingSeat(false);
+    }
+  };
+
+  const handleDeleteSeat = async (seat: VenueSeat) => {
+    if (!selectedArea) return;
+    if (!window.confirm(`Delete seat "${seat.nomor_kursi}"?`)) {
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+
+    try {
+      setDeletingSeatId(seat.id);
+      const res = await venueService.deleteSeat(seat.id);
+      setSuccess(res.message || "Seat deleted successfully");
+      const nextPage =
+        seats.length === 1 && seatPagination.page > 1
+          ? seatPagination.page - 1
+          : seatPagination.page || 1;
+      await loadSeats(selectedArea.id, nextPage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete seat");
+    } finally {
+      setDeletingSeatId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link
+          href="/dashboard/venues"
+          className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#1D63E8] transition mb-2"
+        >
+          <span>←</span>
+          <span>Back to Venues</span>
+        </Link>
+
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              {venue ? venue.nama : "Venue Details"}
+            </h1>
+            {venue && (
+              <p className="text-sm text-slate-500 mt-1">
+                {venue.alamat}, {venue.kota}
+                {venue.provinsi ? `, ${venue.provinsi}` : ""} — Capacity:{" "}
+                <span className="font-semibold text-slate-700">
+                  {venue.kapasitas_total.toLocaleString("en-US")}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {success}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs p-10 text-center text-sm text-slate-400">
+          Loading venue details...
+        </div>
+      ) : venue ? (
+        <>
+          {/* Venue Areas Table */}
+          <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Venue Areas
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Define standing or seating sections inside this venue. Click an
+                  area to manage its seats.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateAreaModal}
+                className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
+              >
+                + Add Area
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                    <th className="py-3 px-4 w-16">ID</th>
+                    <th className="py-3 px-4">Area Name</th>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Capacity</th>
+                    <th className="py-3 px-4">Seats</th>
+                    <th className="py-3 px-4 text-center w-24">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {areas.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-10 text-center text-slate-400"
+                      >
+                        No venue areas configured yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    areas.map((area) => {
+                      const isSelected = selectedArea?.id === area.id;
+                      return (
+                        <tr
+                          key={area.id}
+                          className={
+                            isSelected
+                              ? "bg-blue-50/40"
+                              : "hover:bg-slate-50/70"
+                          }
+                        >
+                          <td className="py-3 px-4 text-slate-500 font-mono text-xs">
+                            #{area.id}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            {area.nama_area}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize ${
+                                area.tipe === "seating"
+                                  ? "bg-blue-50 text-blue-700 border-blue-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}
+                            >
+                              {area.tipe}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-700">
+                            {area.kapasitas.toLocaleString("en-US")}
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedArea(area)}
+                              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                                isSelected
+                                  ? "bg-[#1D63E8] text-white"
+                                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                              }`}
+                            >
+                              {isSelected ? "Selected" : "Manage Seats"}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <TableActionMenu
+                              label={`Actions for ${area.nama_area}`}
+                              disabled={deletingAreaId === area.id}
+                              onView={() => setViewingArea(area)}
+                              onEdit={() => openEditAreaModal(area)}
+                              onDelete={() => handleDeleteArea(area)}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Venue Seats Panel for Selected Area */}
+          {selectedArea && (
+            <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Seats — {selectedArea.nama_area}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Total seats: {seatPagination.total} (Area type:{" "}
+                    <span className="capitalize font-medium">
+                      {selectedArea.tipe}
+                    </span>
+                    , capacity: {selectedArea.kapasitas})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateSeatModal}
+                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  + Add Seat
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                      <th className="py-3 px-4 w-16">ID</th>
+                      <th className="py-3 px-4">Seat Number</th>
+                      <th className="py-3 px-4">Row</th>
+                      <th className="py-3 px-4 text-center w-24">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {loadingSeats ? (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="py-10 text-center text-slate-400"
+                        >
+                          Loading seats...
+                        </td>
+                      </tr>
+                    ) : seats.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="py-10 text-center text-slate-400"
+                        >
+                          No seats registered for this area.
+                        </td>
+                      </tr>
+                    ) : (
+                      seats.map((seat) => (
+                        <tr key={seat.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 text-slate-500 font-mono text-xs">
+                            #{seat.id}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            {seat.nomor_kursi}
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">
+                            {seat.baris || "-"}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <TableActionMenu
+                              label={`Actions for seat ${seat.nomor_kursi}`}
+                              disabled={deletingSeatId === seat.id}
+                              onView={() => setViewingSeat(seat)}
+                              onEdit={() => openEditSeatModal(seat)}
+                              onDelete={() => handleDeleteSeat(seat)}
+                            />
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {seatPagination.total_pages > 1 && (
+                <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                  <span>
+                    Page {seatPagination.page} of {seatPagination.total_pages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={seatPagination.page <= 1 || loadingSeats}
+                      onClick={() =>
+                        loadSeats(selectedArea.id, seatPagination.page - 1)
+                      }
+                      className="px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        seatPagination.page >= seatPagination.total_pages ||
+                        loadingSeats
+                      }
+                      onClick={() =>
+                        loadSeats(selectedArea.id, seatPagination.page + 1)
+                      }
+                      className="px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      ) : null}
+
+      {/* View Area Modal */}
+      {viewingArea && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Area Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setViewingArea(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-sm">
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Area Name
+                </p>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  {viewingArea.nama_area}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Type
+                  </p>
+                  <p className="capitalize text-slate-700 mt-0.5">
+                    {viewingArea.tipe}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase text-slate-400">
+                    Capacity
+                  </p>
+                  <p className="text-slate-700 mt-0.5">
+                    {viewingArea.kapasitas.toLocaleString("en-US")}
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingArea(null)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedArea(viewingArea);
+                    setViewingArea(null);
+                  }}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium cursor-pointer"
+                >
+                  Manage Seats
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add/Edit Area Modal */}
+      {isAreaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                {editingArea ? "Edit Venue Area" : "Add Venue Area"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsAreaModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleAreaSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Area Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={areaForm.nama_area}
+                  onChange={(e) =>
+                    setAreaForm({ ...areaForm, nama_area: e.target.value })
+                  }
+                  placeholder="e.g. Festival A, VIP Tribune"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Type <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={areaForm.tipe}
+                    onChange={(e) =>
+                      setAreaForm({
+                        ...areaForm,
+                        tipe:
+                          e.target.value === "standing"
+                            ? "standing"
+                            : "seating",
+                      })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
+                  >
+                    <option value="seating">Seating</option>
+                    <option value="standing">Standing</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Capacity <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={areaForm.kapasitas}
+                    onChange={(e) =>
+                      setAreaForm({ ...areaForm, kapasitas: e.target.value })
+                    }
+                    placeholder="500"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAreaModalOpen(false)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingArea}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+                >
+                  {submittingArea ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* View Seat Modal */}
+      {viewingSeat && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Seat Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setViewingSeat(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-sm">
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Seat Number
+                </p>
+                <p className="font-semibold text-slate-900 mt-0.5">
+                  {viewingSeat.nomor_kursi}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">
+                  Row
+                </p>
+                <p className="text-slate-700 mt-0.5">
+                  {viewingSeat.baris || "-"}
+                </p>
+              </div>
+              <div className="flex justify-end pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setViewingSeat(null)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add/Edit Seat Modal */}
+      {isSeatModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                {editingSeat ? "Edit Seat" : "Add Seat"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsSeatModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleSeatSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Seat Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={seatForm.nomor_kursi}
+                  onChange={(e) =>
+                    setSeatForm({ ...seatForm, nomor_kursi: e.target.value })
+                  }
+                  placeholder="e.g. A-01"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Row (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={seatForm.baris}
+                  onChange={(e) =>
+                    setSeatForm({ ...seatForm, baris: e.target.value })
+                  }
+                  placeholder="e.g. A"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSeatModalOpen(false)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingSeat}
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+                >
+                  {submittingSeat ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
