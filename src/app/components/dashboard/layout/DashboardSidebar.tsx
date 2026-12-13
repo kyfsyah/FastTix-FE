@@ -161,6 +161,26 @@ const NAV_SECTIONS: SidebarNavSection[] = [
         ),
       },
       {
+        label: "Venues",
+        href: "/dashboard/venues",
+        adminOnly: true,
+        icon: (
+          <svg
+            className="w-[18px] h-[18px]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+        ),
+      },
+      {
         label: "Organizers",
         href: "/dashboard/organizers",
         adminOnly: true,
