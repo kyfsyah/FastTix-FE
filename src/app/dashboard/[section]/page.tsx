@@ -6,10 +6,6 @@ const SECTION_META: Record<string, { title: string; description: string }> = {
     title: "My Profile",
     description: "Update your account profile information.",
   },
-  "change-password": {
-    title: "Change Password",
-    description: "Update your account password securely.",
-  },
   support: {
     title: "Support",
     description: "FastTix help center and technical support.",
