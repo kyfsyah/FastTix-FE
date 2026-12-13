@@ -6,7 +6,7 @@ import { authService, User } from "@/lib/auth";
 import { ManagedUser, RoleItem, userService } from "@/lib/user";
 import TableActionMenu from "../common/TableActionMenu";
 
-const FALLBACK_ROLES = ["superadmin", "admin", "organizer", "customer"];
+const FALLBACK_ROLES = ["superadmin", "admin", "customer"];
 
 function roleBadgeClass(role: string): string {
   switch (role.toLowerCase()) {
@@ -85,7 +85,9 @@ export default function UsersPage() {
 
   const roleOptions = useMemo(() => {
     if (roles.length > 0) {
-      return roles.map((r) => r.nama_role.trim().toLowerCase());
+      return roles
+        .map((r) => r.nama_role.trim().toLowerCase())
+        .filter((role) => role !== "organizer");
     }
     return FALLBACK_ROLES;
   }, [roles]);
@@ -94,6 +96,9 @@ export default function UsersPage() {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
       const userRole = (u.role || "").toLowerCase();
+      if (userRole === "organizer") {
+        return false;
+      }
       const matchesRole =
         !roleFilter || userRole === roleFilter.toLowerCase();
       const matchesQuery =
