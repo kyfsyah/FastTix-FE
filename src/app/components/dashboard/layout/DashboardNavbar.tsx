@@ -16,6 +16,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/dashboard/ticket-categories": "Ticket Categories",
   "/dashboard/singers": "Singers",
   "/dashboard/bands": "Bands",
+  "/dashboard/venues": "Venues",
   "/dashboard/organizers": "Organizers",
   "/dashboard/users": "Users",
   "/dashboard/users/new": "Add User",
@@ -106,7 +107,13 @@ function DashboardNavbarInner({
       ? "Edit User"
       : /^\/dashboard\/users\/\d+$/.test(pathname)
         ? "User Details"
-        : "Dashboard");
+        : /^\/dashboard\/venues\/\d+$/.test(pathname)
+          ? "Venue Details"
+          : /^\/dashboard\/events\/\d+\/tickets$/.test(pathname)
+            ? "Event Tickets"
+            : /^\/dashboard\/events\/\d+$/.test(pathname)
+              ? "Event Details"
+              : "Dashboard");
 
   return (
     <header
