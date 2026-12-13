@@ -96,11 +96,17 @@ export default function UserForm({ mode, userId }: UserFormProps) {
   const isEditingSelf = isEdit && Boolean(userId && currentUser?.id === userId);
 
   const selectableRoles = useMemo(() => {
-    if (isCallerSuperadmin) return roles;
-    return roles.filter(
-      (r) => r.nama_role.trim().toLowerCase() !== "superadmin"
-    );
-  }, [roles, isCallerSuperadmin]);
+    return roles.filter((r) => {
+      const roleName = r.nama_role.trim().toLowerCase();
+      if (roleName === "organizer" && String(r.id) !== form.role_id) {
+        return false;
+      }
+      if (roleName === "superadmin" && !isCallerSuperadmin) {
+        return false;
+      }
+      return true;
+    });
+  }, [roles, isCallerSuperadmin, form.role_id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
