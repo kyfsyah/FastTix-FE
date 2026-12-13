@@ -154,7 +154,7 @@ export default function ForgotPasswordPage() {
                 href="/login"
                 className="text-[13px] font-medium text-[#64748B] hover:text-[#1D35B8] transition-colors"
               >
-                ← Back to Sign In
+                Back to Sign In
               </Link>
             </div>
           </form>
