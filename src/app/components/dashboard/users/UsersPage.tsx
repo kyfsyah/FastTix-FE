@@ -147,7 +147,7 @@ export default function UsersPage() {
           href="/dashboard/users/new"
           className="inline-flex items-center justify-center px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition"
         >
-          + Add User
+          Add User
         </Link>
       </div>
 

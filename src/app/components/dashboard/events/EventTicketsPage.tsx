@@ -457,7 +457,7 @@ export default function EventTicketsPage({
               onClick={openCreateModal}
               className="inline-flex items-center justify-center px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              + Add Event Ticket
+            Add Event Ticket
             </button>
           </div>
         </div>
@@ -552,7 +552,7 @@ export default function EventTicketsPage({
               onClick={openCreateModal}
               className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              + Add Event Ticket
+              Add Event Ticket
             </button>
           )}
         </div>

@@ -411,7 +411,7 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                 onClick={openCreateAreaModal}
                 className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
               >
-                + Add Area
+                Add Area
               </button>
             </div>
 
@@ -521,7 +521,7 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                   onClick={openCreateSeatModal}
                   className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
                 >
-                  + Add Seat
+                  Add Seat
                 </button>
               </div>
 
