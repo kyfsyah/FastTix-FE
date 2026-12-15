@@ -43,6 +43,16 @@ export interface RegisterPayload {
   no_hp?: string;
 }
 
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+  confirm_password: string;
+}
+
+export interface ChangePasswordResponse {
+  message: string;
+}
+
 export interface ApiError {
   message: string;
   error?: string;
@@ -327,6 +337,48 @@ export const authService = {
     } finally {
       this.clearSession();
     }
+  },
+
+  async changePassword(
+    payload: ChangePasswordPayload
+  ): Promise<ChangePasswordResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const res = await this.authFetch(`${API_BASE_URL}/change-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        this.clearSession();
+        throw new Error(
+          data.message ||
+            "Your login session is invalid or has expired. Please sign in again."
+        );
+      }
+      if (res.status === 429) {
+        throw new Error(
+          data.message ||
+            "Too many password change attempts. Please try again later."
+        );
+      }
+      throw new Error(
+        data.message || "Failed to update password. Please try again."
+      );
+    }
+
+    return data as ChangePasswordResponse;
   },
 
   getToken(): string | null {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { authService, User } from "@/lib/auth";
 
@@ -21,6 +21,7 @@ interface PasswordInputProps {
   onToggleShow: () => void;
   accentRingClass: string;
   required?: boolean;
+  disabled?: boolean;
   hint?: React.ReactNode;
 }
 
@@ -35,6 +36,7 @@ function PasswordInput({
   onToggleShow,
   accentRingClass,
   required = true,
+  disabled = false,
   hint,
 }: PasswordInputProps) {
   return (
@@ -50,17 +52,19 @@ function PasswordInput({
           id={id}
           type={show ? "text" : "password"}
           required={required}
+          disabled={disabled}
           autoComplete={autoComplete}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`w-full pl-3.5 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300/90 rounded-lg outline-none transition ${accentRingClass}`}
+          className={`w-full pl-3.5 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300/90 rounded-lg outline-none transition disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed ${accentRingClass}`}
         />
         <button
           type="button"
+          disabled={disabled}
           onClick={onToggleShow}
           aria-label={show ? `Hide ${label}` : `Show ${label}`}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
         >
           {show ? (
             <svg
@@ -119,6 +123,19 @@ export default function ChangePasswordPanel({
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isBusy = isSubmitting || isRedirecting;
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -217,6 +234,7 @@ export default function ChangePasswordPanel({
     confirmPassword.length > 0 && newPassword !== confirmPassword;
 
   const handleReset = () => {
+    if (isBusy) return;
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
@@ -224,13 +242,19 @@ export default function ChangePasswordPanel({
     setNotice(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBusy) return;
+
     setError(null);
     setNotice(null);
 
-    if (!currentPassword) {
+    if (!currentPassword.trim()) {
       setError("Current password is required.");
+      return;
+    }
+    if (!newPassword.trim()) {
+      setError("New password is required.");
       return;
     }
     if (newPassword.length < 8) {
@@ -250,9 +274,40 @@ export default function ChangePasswordPanel({
       return;
     }
 
-    setNotice(
-      "Password validation passed. Backend endpoint for updating your current password is not connected yet."
-    );
+    setIsSubmitting(true);
+    try {
+      const res = await authService.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      });
+
+      // Backend revokes all active refresh tokens, so clear local session and re-authenticate
+      authService.clearSession();
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setNotice(
+        res.message ||
+          "Password updated successfully. Please sign in again with your new password."
+      );
+      setIsRedirecting(true);
+      redirectTimerRef.current = setTimeout(() => {
+        window.location.replace("/login");
+      }, 1200);
+    } catch (err: unknown) {
+      if (err instanceof TypeError) {
+        setError(
+          "Unable to reach the server. Please check your connection and try again."
+        );
+      } else if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("An unexpected error occurred while updating password.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const accentRingClass = isCustomer
@@ -260,8 +315,14 @@ export default function ChangePasswordPanel({
     : "focus:border-[#1D63E8] focus:ring-2 focus:ring-[#1D63E8]/10";
 
   const primaryButtonClass = isCustomer
-    ? "px-5 py-2.5 rounded-lg bg-[#3366FF] hover:bg-[#2554E6] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer"
-    : "px-5 py-2 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-semibold shadow-xs transition cursor-pointer";
+    ? "px-5 py-2.5 rounded-lg bg-[#3366FF] hover:bg-[#2554E6] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+    : "px-5 py-2 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-semibold shadow-xs transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed";
+
+  const submitButtonLabel = isSubmitting
+    ? "Updating..."
+    : isRedirecting
+      ? "Redirecting..."
+      : "Update Password";
 
   const renderFormFields = () => (
     <div className="space-y-5">
@@ -269,6 +330,7 @@ export default function ChangePasswordPanel({
         id="current-password"
         label="Current Password"
         value={currentPassword}
+        disabled={isBusy}
         onChange={(val) => {
           setCurrentPassword(val);
           if (error) setError(null);
@@ -285,6 +347,7 @@ export default function ChangePasswordPanel({
           id="new-password"
           label="New Password"
           value={newPassword}
+          disabled={isBusy}
           onChange={(val) => {
             setNewPassword(val);
             if (error) setError(null);
@@ -322,6 +385,7 @@ export default function ChangePasswordPanel({
           id="confirm-password"
           label="Confirm New Password"
           value={confirmPassword}
+          disabled={isBusy}
           onChange={(val) => {
             setConfirmPassword(val);
             if (error) setError(null);
@@ -454,7 +518,7 @@ export default function ChangePasswordPanel({
         )}
 
         {notice && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs sm:text-sm text-[#1D35B8]">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-700">
             {notice}
           </div>
         )}
@@ -472,13 +536,18 @@ export default function ChangePasswordPanel({
           <div className="border-t border-slate-100 pt-5 flex items-center justify-end gap-2.5">
             <button
               type="button"
+              disabled={isBusy}
               onClick={handleReset}
-              className="px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[13px] font-medium transition cursor-pointer"
+              className="px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[13px] font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               Reset
             </button>
-            <button type="submit" className={primaryButtonClass}>
-              Update Password
+            <button
+              type="submit"
+              disabled={isBusy}
+              className={primaryButtonClass}
+            >
+              {submitButtonLabel}
             </button>
           </div>
         </form>
@@ -557,7 +626,7 @@ export default function ChangePasswordPanel({
       )}
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-[#152D9C]">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
@@ -593,13 +662,18 @@ export default function ChangePasswordPanel({
           <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-end gap-2.5">
             <button
               type="button"
+              disabled={isBusy}
               onClick={handleReset}
-              className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-sm font-medium transition cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-sm font-medium transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               Reset
             </button>
-            <button type="submit" className={primaryButtonClass}>
-              Update Password
+            <button
+              type="submit"
+              disabled={isBusy}
+              className={primaryButtonClass}
+            >
+              {submitButtonLabel}
             </button>
           </div>
         </form>
