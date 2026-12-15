@@ -4,16 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { categoryService, EventCategory } from "@/lib/category";
 import { BackendEvent, eventService } from "@/lib/event";
-import {
-  eventTicketService,
-  formatStartingPrice,
-} from "@/lib/eventTicket";
 
 interface HomeEventItem {
   id: number;
   title: string;
   date: string;
-  price: string;
+  description: string;
+  location: string;
   organizer: string;
   avatarBg: string;
   avatarText: string;
@@ -107,10 +104,7 @@ function getCategoryIcon(name: string): React.ReactNode {
   );
 }
 
-function mapBackendEventsForHome(
-  beEvents: BackendEvent[],
-  priceMap: Record<number, number | null>
-): HomeEventItem[] {
+function mapBackendEventsForHome(beEvents: BackendEvent[]): HomeEventItem[] {
   return beEvents.map((item) => {
     const dateObj = new Date(item.tanggal_mulai);
     const formattedDate = !isNaN(dateObj.getTime())
@@ -121,17 +115,23 @@ function mapBackendEventsForHome(
         })
       : item.tanggal_mulai;
 
-    const hasPriceEntry = Object.prototype.hasOwnProperty.call(
-      priceMap,
-      item.id
-    );
-    const startingPrice = hasPriceEntry ? priceMap[item.id] : undefined;
+    const locationParts = [item.venue?.nama, item.venue?.kota]
+      .map((part) => part?.trim())
+      .filter((part): part is string => Boolean(part));
+    const location = Array.from(new Set(locationParts)).join(", ");
+
+    const rawDescription = item.deskripsi?.trim() || "";
+    const fallbackDescription =
+      [item.category?.nama_kategori?.trim(), location]
+        .filter(Boolean)
+        .join(" • ") || "View event details and available ticket categories.";
 
     return {
       id: item.id,
       title: item.nama_konser,
       date: formattedDate,
-      price: formatStartingPrice(startingPrice),
+      description: rawDescription || fallbackDescription,
+      location,
       organizer:
         item.organizer?.nama_organizer ||
         item.venue?.nama ||
@@ -143,20 +143,132 @@ function mapBackendEventsForHome(
   });
 }
 
+function HomeEventCard({
+  evt,
+  className = "",
+}: {
+  evt: HomeEventItem;
+  className?: string;
+}) {
+  return (
+    <Link
+      href={`/events/${evt.id}`}
+      className={`bg-white rounded-2xl p-2.5 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow duration-200 flex flex-col justify-between group cursor-pointer ${className}`.trim()}
+    >
+      <div>
+        {/* Event Image Box */}
+        <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-100 border border-slate-200/60 overflow-hidden flex flex-col items-center justify-center text-slate-300 mb-3 group-hover:bg-slate-100/80 transition relative">
+          {evt.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={evt.image}
+              alt={evt.title}
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <svg
+              className="w-6 h-6 text-slate-300"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <polyline points="21 15 16 10 5 21" />
+            </svg>
+          )}
+        </div>
+
+        <div className="px-1">
+          <h3
+            className="text-[13px] font-bold text-slate-900 truncate"
+            title={evt.title}
+          >
+            {evt.title}
+          </h3>
+
+          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
+            <svg
+              className="w-3.5 h-3.5 text-[#3B82F6] shrink-0"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            <span className="truncate">{evt.date}</span>
+          </div>
+
+          {evt.location && (
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
+              <svg
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+              <span className="truncate" title={evt.location}>
+                {evt.location}
+              </span>
+            </div>
+          )}
+
+          <p
+            className="mt-2 text-[12px] text-slate-600 leading-relaxed line-clamp-2 min-h-[2.4em]"
+            title={evt.description}
+          >
+            {evt.description}
+          </p>
+        </div>
+      </div>
+
+      {/* Dashed Divider + Organizer Footer */}
+      <div className="px-1">
+        <div className="border-t border-dashed border-slate-200 my-2.5" />
+        <div className="flex items-center gap-2 pb-0.5">
+          <div
+            className={`w-6 h-6 rounded-full ${evt.avatarBg} flex items-center justify-center text-[9px] font-bold shrink-0`}
+          >
+            {evt.avatarText}
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 truncate">
+            {evt.organizer}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 export default function EventSection() {
   const [rekomendasiOffset, setRekomendasiOffset] = useState(0);
   const [visibleCards, setVisibleCards] = useState(4);
   const [rawEvents, setRawEvents] = useState<BackendEvent[]>([]);
-  const [priceMap, setPriceMap] = useState<Record<number, number | null>>({});
   const [categories, setCategories] = useState<HomeCategoryItem[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
   const lastEventSigRef = useRef<string | null>(null);
   const lastCategorySigRef = useRef<string | null>(null);
 
-  const events = useMemo(
-    () => mapBackendEventsForHome(rawEvents, priceMap),
-    [rawEvents, priceMap]
-  );
+  const events = useMemo(() => mapBackendEventsForHome(rawEvents), [rawEvents]);
 
   // Progressive scroll-based rendering for Upcoming Events (4 cards per scroll batch)
   const UPCOMING_BATCH = 4;
@@ -215,16 +327,6 @@ export default function EventSection() {
       setRawEvents(beEvents);
     };
 
-    const syncPrices = async (beEvents: BackendEvent[]) => {
-      if (beEvents.length === 0) return;
-      const prices = await eventTicketService.getStartingPricesMap(
-        beEvents.map((e) => e.id)
-      );
-      if (isMounted) {
-        setPriceMap((prev) => ({ ...prev, ...prices }));
-      }
-    };
-
     const applyCategoriesIfChanged = (beCats: EventCategory[]) => {
       if (!isMounted) return;
       const sig = categoryService.getSignature(beCats);
@@ -258,7 +360,6 @@ export default function EventSection() {
 
         applyEventsIfChanged(beEvents);
         applyCategoriesIfChanged(beCats);
-        await syncPrices(beEvents);
       } catch (err) {
         console.warn("Backend events fetch failed on Home:", err);
       } finally {
@@ -331,67 +432,7 @@ export default function EventSection() {
                     key={evt.id}
                     className="w-full sm:w-1/2 md:w-1/4 shrink-0 px-2"
                   >
-                    <Link
-                      href={`/events/${evt.id}`}
-                      className="h-full bg-white rounded-2xl p-2.5 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow duration-200 flex flex-col justify-between group cursor-pointer"
-                    >
-                      <div>
-                        {/* Event Image Box */}
-                        <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-100 border border-slate-200/60 overflow-hidden flex flex-col items-center justify-center text-slate-300 mb-3 group-hover:bg-slate-100/80 transition relative">
-                          {evt.image ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={evt.image}
-                              alt={evt.title}
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <svg className="w-6 h-6 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-                              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                              <circle cx="8.5" cy="8.5" r="1.5" />
-                              <polyline points="21 15 16 10 5 21" />
-                            </svg>
-                          )}
-                        </div>
-
-                        <div className="px-1">
-                          <h3 className="text-[13px] font-bold text-slate-900 truncate" title={evt.title}>
-                            {evt.title}
-                          </h3>
-
-                          <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
-                            <svg className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                              <line x1="16" y1="2" x2="16" y2="6" />
-                              <line x1="8" y1="2" x2="8" y2="6" />
-                              <line x1="3" y1="10" x2="21" y2="10" />
-                            </svg>
-                            <span>{evt.date}</span>
-                          </div>
-
-                          <p className="mt-2 text-[14px] font-extrabold text-slate-900">
-                            {evt.price}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Dashed Divider + Organizer Footer */}
-                      <div className="px-1">
-                        <div className="border-t border-dashed border-slate-200 my-2.5" />
-                        <div className="flex items-center gap-2 pb-0.5">
-                          <div
-                            className={`w-6 h-6 rounded-full ${evt.avatarBg} text-white flex items-center justify-center text-[9px] font-bold shrink-0`}
-                          >
-                            {evt.avatarText}
-                          </div>
-                          <span className="text-[11px] font-medium text-slate-500 truncate">
-                            {evt.organizer}
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
+                    <HomeEventCard evt={evt} className="h-full" />
                   </div>
                 ))}
               </div>
@@ -481,68 +522,7 @@ export default function EventSection() {
             {/* Progressive Scroll Event Cards Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               {events.slice(0, upcomingVisibleCount).map((evt) => (
-                <Link
-                  key={evt.id}
-                  href={`/events/${evt.id}`}
-                  className="bg-white rounded-2xl p-2.5 border border-slate-200/70 shadow-[0_2px_12px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow duration-200 flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    {/* Event Image Box */}
-                    <div className="w-full aspect-[2.1/1] rounded-xl bg-slate-100 border border-slate-200/60 overflow-hidden flex flex-col items-center justify-center text-slate-300 mb-3 group-hover:bg-slate-100/80 transition relative">
-                      {evt.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={evt.image}
-                          alt={evt.title}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <svg className="w-6 h-6 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-                          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                          <circle cx="8.5" cy="8.5" r="1.5" />
-                          <polyline points="21 15 16 10 5 21" />
-                        </svg>
-                      )}
-                    </div>
-
-                    <div className="px-1">
-                      <h3 className="text-[13px] font-bold text-slate-900 truncate" title={evt.title}>
-                        {evt.title}
-                      </h3>
-
-                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
-                        <svg className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                          <line x1="16" y1="2" x2="16" y2="6" />
-                          <line x1="8" y1="2" x2="8" y2="6" />
-                          <line x1="3" y1="10" x2="21" y2="10" />
-                        </svg>
-                        <span>{evt.date}</span>
-                      </div>
-
-                      <p className="mt-2 text-[14px] font-extrabold text-slate-900">
-                        {evt.price}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Dashed Divider + Organizer Footer */}
-                  <div className="px-1">
-                    <div className="border-t border-dashed border-slate-200 my-2.5" />
-                    <div className="flex items-center gap-2 pb-0.5">
-                      <div
-                        className={`w-6 h-6 rounded-full ${evt.avatarBg} flex items-center justify-center text-[9px] font-bold shrink-0`}
-                      >
-                        {evt.avatarText}
-                      </div>
-                      <span className="text-[11px] font-medium text-slate-500 truncate">
-                        {evt.organizer}
-                      </span>
-                    </div>
-                  </div>
-                </Link>
+                <HomeEventCard key={evt.id} evt={evt} />
               ))}
             </div>
 
