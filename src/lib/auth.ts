@@ -53,6 +53,31 @@ export interface ChangePasswordResponse {
   message: string;
 }
 
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+}
+
+export interface ResetPasswordPayload {
+  email: string;
+  otp: string;
+  new_password: string;
+  confirm_password: string;
+}
+
+export interface ResetPasswordResponse {
+  message: string;
+}
+
+export function isValidEmailFormat(email: string): boolean {
+  const clean = email.trim();
+  if (!clean || clean.length > 150) return false;
+  return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean);
+}
+
 export interface ApiError {
   message: string;
   error?: string;
@@ -379,6 +404,69 @@ export const authService = {
     }
 
     return data as ChangePasswordResponse;
+  },
+
+  async forgotPassword(
+    payload: ForgotPasswordPayload
+  ): Promise<ForgotPasswordResponse> {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const res = await fetch(`${API_BASE_URL}/forgot-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      if (res.status === 429) {
+        throw new Error(
+          data.message ||
+            "Too many OTP requests. Please wait a few minutes and try again."
+        );
+      }
+      throw new Error(
+        data.message || "Failed to send OTP request. Please try again."
+      );
+    }
+
+    return data as ForgotPasswordResponse;
+  },
+
+  async resetPassword(
+    payload: ResetPasswordPayload
+  ): Promise<ResetPasswordResponse> {
+    const res = await fetch(`${API_BASE_URL}/reset-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: payload.email.trim().toLowerCase(),
+        otp: payload.otp.trim(),
+        new_password: payload.new_password,
+        confirm_password: payload.confirm_password,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      if (res.status === 429) {
+        throw new Error(
+          data.message ||
+            "Maximum OTP attempts reached or rate limited. Please request a new OTP."
+        );
+      }
+      throw new Error(
+        data.message ||
+          "Failed to reset password. Please check your OTP and try again."
+      );
+    }
+
+    return data as ResetPasswordResponse;
   },
 
   getToken(): string | null {

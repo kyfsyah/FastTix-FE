@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { authService, isValidEmailFormat } from "@/lib/auth";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -14,23 +15,62 @@ export default function ForgotPasswordPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isBusy = isLoading || isRedirecting;
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (isBusy) return;
 
-    if (!email.trim()) {
+    setError(null);
+    setSuccessMessage(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
       setError("Please enter your registered email address.");
+      return;
+    }
+    if (!isValidEmailFormat(normalizedEmail)) {
+      setError("Please enter a valid email address.");
       return;
     }
 
     setIsLoading(true);
-    // Simulate sending OTP request and redirect to dedicated /verify-otp page
-    setTimeout(() => {
+    try {
+      const res = await authService.forgotPassword({ email: normalizedEmail });
+      setSuccessMessage(
+        res.message ||
+          "Jika email terdaftar di sistem kami, kode OTP 6 digit telah dikirim ke email Anda"
+      );
+      setIsRedirecting(true);
+      redirectTimerRef.current = setTimeout(() => {
+        router.push(`/verify-otp?email=${encodeURIComponent(normalizedEmail)}`);
+      }, 1200);
+    } catch (err: unknown) {
+      if (err instanceof TypeError) {
+        setError(
+          "Unable to reach the server. Please check your connection and try again."
+        );
+      } else if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("An error occurred while sending OTP request. Please try again.");
+      }
+    } finally {
       setIsLoading(false);
-      router.push(`/verify-otp?email=${encodeURIComponent(email.trim())}`);
-    }, 600);
+    }
   };
 
   return (
@@ -120,6 +160,12 @@ export default function ForgotPasswordPage() {
             </div>
           )}
 
+          {successMessage && (
+            <div className="mt-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[13px]">
+              {successMessage}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-4">
             <div>
               <label
@@ -133,20 +179,27 @@ export default function ForgotPasswordPage() {
                 name="email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError(null);
+                }}
                 placeholder="name@example.com"
                 required
-                disabled={isLoading}
+                disabled={isBusy}
                 className="w-full h-[42px] px-3.5 rounded-[8px] border border-[#E2E8F0] bg-white text-[13.5px] text-[#111827] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#1D35B8] focus:ring-2 focus:ring-[#1D35B8]/15 disabled:bg-gray-50 disabled:cursor-not-allowed transition-all"
               />
             </div>
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isBusy}
               className="mt-2 w-full h-[42px] rounded-[8px] bg-[#1D35B8] hover:bg-[#182677] active:bg-[#152068] disabled:bg-[#98A8F8] text-white font-semibold text-[13.5px] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-xs"
             >
-              {isLoading ? "Sending OTP..." : "Send OTP"}
+              {isLoading
+                ? "Sending OTP..."
+                : isRedirecting
+                  ? "Redirecting..."
+                  : "Send OTP"}
             </button>
 
             <div className="mt-4 text-center">
