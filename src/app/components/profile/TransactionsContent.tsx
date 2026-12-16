@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Order, orderService } from "@/lib/order";
+import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
+import TicketQRCode from "@/app/components/tickets/TicketQRCode";
 
 function formatRupiah(amount: number): string {
   return "Rp" + amount.toLocaleString("id-ID");
@@ -165,10 +167,15 @@ export default function TransactionsContent() {
 
               <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 text-xs text-slate-600 min-w-0">
+                  {order.event?.nama_konser && (
+                    <p className="font-bold text-slate-900 truncate">
+                      {order.event.nama_konser}
+                    </p>
+                  )}
                   {(order.order_items || []).map((item) => (
                     <p key={item.id} className="truncate">
                       <span className="font-semibold text-slate-800">
-                        {item.nama_tiket}
+                        {formatCustomerTicketLabel(item.nama_tiket)}
                       </span>{" "}
                       × {item.quantity}
                     </p>
@@ -180,8 +187,8 @@ export default function TransactionsContent() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                  <div className="text-left sm:text-right">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
+                  <div className="text-left sm:text-right mr-1">
                     <span className="block text-[11px] text-slate-400">
                       Total
                     </span>
@@ -189,6 +196,23 @@ export default function TransactionsContent() {
                       {formatRupiah(order.total_harga)}
                     </span>
                   </div>
+                  {order.status.toLowerCase() === "pending" &&
+                    (order.sales_channel || "online") === "online" && (
+                      <Link
+                        href={`/orders/${order.id}/pay`}
+                        className="px-3.5 py-2 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-bold transition"
+                      >
+                        Bayar Sekarang
+                      </Link>
+                    )}
+                  {order.status.toLowerCase() === "paid" && (
+                    <Link
+                      href={`/orders/${order.id}/tickets`}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition"
+                    >
+                      QR Tiket
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleOpenDetail(order)}
@@ -237,8 +261,8 @@ export default function TransactionsContent() {
 
       {selectedOrder && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden my-8">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto my-8">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
                   Order Details
@@ -301,7 +325,8 @@ export default function TransactionsContent() {
                       className="flex items-center justify-between gap-2"
                     >
                       <span className="text-slate-700 font-medium">
-                        {item.nama_tiket} × {item.quantity}
+                        {formatCustomerTicketLabel(item.nama_tiket)} ×{" "}
+                        {item.quantity}
                       </span>
                       <span className="font-semibold text-slate-900">
                         {formatRupiah(item.subtotal)}
@@ -327,7 +352,92 @@ export default function TransactionsContent() {
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              {selectedOrder.status.toLowerCase() === "paid" &&
+                selectedOrder.tickets &&
+                selectedOrder.tickets.length > 0 && (
+                  <div className="rounded-xl border border-slate-200/80 p-3.5 space-y-3 bg-[#FAFBFE]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">
+                        QR Tiket Check-In
+                      </span>
+                      <Link
+                        href={`/orders/${selectedOrder.id}/tickets`}
+                        className="text-[11px] font-bold text-[#1D63E8] hover:underline"
+                      >
+                        Buka Layar Penuh →
+                      </Link>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {selectedOrder.tickets.map((tk) => {
+                        const isUnused = tk.status.toLowerCase() === "valid";
+                        return (
+                          <div
+                            key={tk.id}
+                            className="rounded-xl bg-white border border-slate-200/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <p className="font-bold text-slate-900">
+                                {formatCustomerTicketLabel(tk.nama_tiket)}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500">
+                                {tk.kode_tiket}
+                              </p>
+                              <span
+                                className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                  isUnused
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : tk.status.toLowerCase() === "used"
+                                      ? "bg-slate-100 text-slate-600 border-slate-200"
+                                      : "bg-rose-50 text-rose-700 border-rose-200"
+                                }`}
+                              >
+                                {isUnused
+                                  ? "Belum Dipakai · Siap Check-In"
+                                  : tk.status.toLowerCase() === "used"
+                                    ? "Sudah Dipakai"
+                                    : "Dibatalkan"}
+                              </span>
+                            </div>
+
+                            {isUnused ? (
+                              <TicketQRCode
+                                value={tk.qr_token}
+                                size={116}
+                                label={`QR ${tk.kode_tiket}`}
+                                showDownload
+                                downloadFilename={`${tk.kode_tiket}-qr.png`}
+                              />
+                            ) : (
+                              <span className="text-[11px] text-slate-400 italic shrink-0">
+                                QR tidak aktif
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                {selectedOrder.status.toLowerCase() === "pending" &&
+                  (selectedOrder.sales_channel || "online") === "online" && (
+                    <Link
+                      href={`/orders/${selectedOrder.id}/pay`}
+                      className="px-4 py-2 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white font-bold transition"
+                    >
+                      Bayar Sekarang
+                    </Link>
+                  )}
+                {selectedOrder.status.toLowerCase() === "paid" && (
+                  <Link
+                    href={`/orders/${selectedOrder.id}/tickets`}
+                    className="px-4 py-2 rounded-lg bg-[#1D63E8] hover:bg-[#152D9C] text-white font-bold transition"
+                  >
+                    Lihat E-Ticket QR
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedOrder(null)}

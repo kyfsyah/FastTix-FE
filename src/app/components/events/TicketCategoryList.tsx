@@ -98,7 +98,7 @@ export default function TicketCategoryList({
       ) : categories.length === 0 ? (
         <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
           <p className="text-sm font-medium text-slate-500">
-            Belum ada kategori tiket yang tersedia untuk acara ini.
+            Tiket CAT 1, CAT 2, atau CAT 3 belum tersedia untuk acara ini.
           </p>
         </div>
       ) : (
@@ -132,12 +132,11 @@ export default function TicketCategoryList({
                       <h4 className="text-sm font-bold text-slate-900">
                         {ticket.name}
                       </h4>
-                      {ticket.venueAreaName && (
+                      {(ticket.venueAreaName || ticket.venueAreaType) && (
                         <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200 capitalize">
-                          {ticket.venueAreaName}
-                          {ticket.venueAreaType
-                            ? ` · ${ticket.venueAreaType}`
-                            : ""}
+                          {ticket.venueAreaName && ticket.venueAreaType
+                            ? `${ticket.venueAreaName} · ${ticket.venueAreaType}`
+                            : ticket.venueAreaName || ticket.venueAreaType}
                         </span>
                       )}
                       {!salesOpen ? (
@@ -251,8 +250,8 @@ export default function TicketCategoryList({
               {!salesOpen
                 ? "Penjualan Belum Dibuka"
                 : !isAuthenticated
-                  ? "Login untuk Lanjut Pembayaran"
-                  : "Lanjut ke Pembayaran"}
+                  ? "Login untuk Beli Sekarang"
+                  : "Beli Sekarang"}
             </button>
           </div>
         </div>

@@ -15,6 +15,7 @@ import {
   eventTicketService,
   formatStartingPrice,
 } from "@/lib/eventTicket";
+import { getCustomerCatTickets } from "@/lib/ticketDisplay";
 
 interface EventDetailProps {
   eventId: string;
@@ -151,31 +152,30 @@ export default function EventDetail({ eventId }: EventDetailProps) {
   }, [eventId]);
 
   const mappedTickets: TicketCategory[] = useMemo(() => {
-    return eventTickets.map((t) => {
-      const remaining = Math.max(0, t.kuota - t.terjual);
+    return getCustomerCatTickets(eventTickets).map(({ ticket, cat }) => {
+      const remaining = Math.max(0, ticket.kuota - ticket.terjual);
       return {
-        id: t.id,
-        name: t.kategori?.nama_kategori || `Tiket #${t.id}`,
-        price: t.harga,
-        description: t.kategori?.deskripsi || "",
+        id: ticket.id,
+        name: cat.label,
+        price: ticket.harga,
+        description: "",
         available: remaining > 0,
-        quota: t.kuota,
-        sold: t.terjual,
+        quota: ticket.kuota,
+        sold: ticket.terjual,
         remainingQuota: remaining,
-        venueAreaName: t.venue_area?.nama_area,
-        venueAreaType: t.venue_area?.tipe,
+        venueAreaType: ticket.venue_area?.tipe,
         maxPerOrder: 5,
       };
     });
   }, [eventTickets]);
 
   const lowestPrice = useMemo(() => {
-    if (eventTickets.length === 0) return null;
-    return eventTickets.reduce(
-      (min, t) => (t.harga < min ? t.harga : min),
-      eventTickets[0].harga
+    if (mappedTickets.length === 0) return null;
+    return mappedTickets.reduce(
+      (min, t) => (t.price < min ? t.price : min),
+      mappedTickets[0].price
     );
-  }, [eventTickets]);
+  }, [mappedTickets]);
 
   const handleRequireLogin = (quantities: { [key: number]: number }) => {
     if (typeof window !== "undefined") {
@@ -216,14 +216,20 @@ export default function EventDetail({ eventId }: EventDetailProps) {
     setCheckoutItems(items);
   };
 
-  const handleOrderCreated = async () => {
+  const handleOrderCreated = async (createdOrder: { id: number }) => {
     eventTicketService.clearCache(eventId);
     setRestoredQuantities({});
     setTicketListKey((k) => k + 1);
-    const updatedTickets = await eventTicketService.getByEventId(eventId, {
-      forceRefresh: true,
-    });
-    setEventTickets(updatedTickets);
+    try {
+      const updatedTickets = await eventTicketService.getByEventId(eventId, {
+        forceRefresh: true,
+      });
+      setEventTickets(updatedTickets);
+    } catch {
+      // Ignore refresh errors; redirect directly to payment
+    }
+    setCheckoutItems(null);
+    router.push(`/orders/${createdOrder.id}/pay?autostart=1`);
   };
 
   if (loadingEvent) {
@@ -661,7 +667,7 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                   href="#pilihan-tiket"
                   className="px-6 py-2.5 rounded-xl bg-[#1D63E8] hover:bg-[#1650c4] text-white font-bold text-xs shadow-md hover:shadow-lg transition cursor-pointer flex items-center gap-1.5"
                 >
-                  <span>Pesan Sekarang</span>
+                  <span>Beli Sekarang</span>
                   <svg
                     className="w-3.5 h-3.5"
                     fill="none"

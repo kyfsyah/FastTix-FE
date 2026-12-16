@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { User } from "@/lib/auth";
 import { calculateOrderAdminFee, Order, orderService } from "@/lib/order";
+import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
 import { TicketCategory } from "./TicketCategoryList";
 
 interface SelectedTicketItem {
@@ -111,7 +112,9 @@ export default function CheckoutModal({
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              {createdOrder ? "Pesanan Berhasil Dibuat" : "Konfirmasi Pembelian"}
+              {createdOrder
+                ? "Mengalihkan ke Pembayaran..."
+                : "Konfirmasi Pembelian"}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 truncate max-w-xs">
               {eventName}
@@ -166,7 +169,7 @@ export default function CheckoutModal({
                     className="flex items-center justify-between gap-2 text-xs"
                   >
                     <span className="text-slate-700 font-medium">
-                      {item.nama_tiket} × {item.quantity}
+                      {formatCustomerTicketLabel(item.nama_tiket)} × {item.quantity}
                     </span>
                     <span className="font-semibold text-slate-900">
                       {formatRupiah(item.subtotal)}
@@ -201,10 +204,10 @@ export default function CheckoutModal({
                 Tutup
               </button>
               <Link
-                href="/transactions"
+                href={`/orders/${createdOrder.id}/pay`}
                 className="px-5 py-2 rounded-xl bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-bold shadow-xs transition"
               >
-                Lihat Transaksi
+                Lanjut ke Pembayaran
               </Link>
             </div>
           </div>
@@ -227,8 +230,9 @@ export default function CheckoutModal({
                   className="flex items-center justify-between gap-2 text-xs"
                 >
                   <span className="text-slate-700">
-                    <span className="font-semibold">{ticket.name}</span>
-                    {ticket.venueAreaName ? ` (${ticket.venueAreaName})` : ""}{" "}
+                    <span className="font-semibold">
+                      {formatCustomerTicketLabel(ticket.name)}
+                    </span>{" "}
                     × {quantity}
                   </span>
                   <span className="font-semibold text-slate-900">
@@ -314,7 +318,9 @@ export default function CheckoutModal({
                 disabled={submitting}
                 className="px-5 py-2.5 rounded-xl bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-bold shadow-xs transition cursor-pointer disabled:opacity-50"
               >
-                {submitting ? "Memproses Pesanan..." : "Buat Pesanan"}
+                {submitting
+                  ? "Memproses Pesanan..."
+                  : "Buat Pesanan & Lanjut Bayar"}
               </button>
             </div>
           </form>

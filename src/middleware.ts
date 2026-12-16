@@ -8,6 +8,7 @@ const protectedRoutes = [
   "/transactions",
   "/my-tickets",
   "/change-password",
+  "/orders",
 ];
 const dashboardAllowedRoles = new Set(["admin", "superadmin", "organizer"]);
 const globalAdminRoles = new Set(["admin", "superadmin"]);
