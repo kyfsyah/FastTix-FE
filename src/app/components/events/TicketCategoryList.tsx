@@ -21,6 +21,9 @@ interface TicketCategoryListProps {
   loading?: boolean;
   salesOpen?: boolean;
   eventName?: string;
+  isAuthenticated?: boolean;
+  initialQuantities?: { [key: number]: number };
+  onRequireLogin?: (selectedTickets: { [key: number]: number }) => void;
   onCheckout?: (
     selectedTickets: { [key: number]: number },
     totalPrice: number
@@ -32,9 +35,14 @@ export default function TicketCategoryList({
   loading = false,
   salesOpen = true,
   eventName = "Event",
+  isAuthenticated = false,
+  initialQuantities,
+  onRequireLogin,
   onCheckout,
 }: TicketCategoryListProps) {
-  const [quantities, setQuantities] = useState<{ [key: number]: number }>({});
+  const [quantities, setQuantities] = useState<{ [key: number]: number }>(
+    () => initialQuantities || {}
+  );
 
   const handleQuantityChange = (id: number, delta: number, max = 5) => {
     setQuantities((prev) => {
@@ -191,36 +199,62 @@ export default function TicketCategoryList({
         </div>
       )}
 
-      {/* Summary Footer */}
+      {/* Auth Notice + Summary Footer */}
       {categories.length > 0 && (
-        <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div>
-            <span className="text-xs text-slate-500 block">
-              Total Pembayaran ({totalTickets} Tiket)
-            </span>
-            <span className="text-xl font-black text-slate-900 tracking-tight">
-              {formatRupiah(totalPrice)}
-            </span>
-          </div>
+        <div className="mt-6 pt-4 border-t border-slate-100 space-y-3">
+          {salesOpen && !isAuthenticated && (
+            <div className="rounded-xl bg-[#EEF4FF] border border-blue-200/80 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-[#152D9C]">
+              <svg
+                className="w-4 h-4 text-[#1D63E8] shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>
+                Belum login? Kamu perlu masuk atau daftar akun terlebih dahulu
+                sebelum melanjutkan ke pembayaran.
+              </span>
+            </div>
+          )}
 
-          <button
-            type="button"
-            disabled={!salesOpen || totalTickets === 0}
-            onClick={() => {
-              if (onCheckout) {
-                onCheckout(quantities, totalPrice);
-              } else {
-                alert(
-                  `Pilihan tiket: ${totalTickets} tiket dengan total ${formatRupiah(
-                    totalPrice
-                  )}. Fitur checkout pembayaran sedang dalam tahap pengembangan.`
-                );
-              }
-            }}
-            className="w-full sm:w-auto px-7 py-3 rounded-xl bg-[#1D63E8] hover:bg-[#1650c4] text-white font-bold text-sm shadow-md hover:shadow-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {salesOpen ? "Lanjut ke Pembayaran" : "Penjualan Belum Dibuka"}
-          </button>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div>
+              <span className="text-xs text-slate-500 block">
+                Total Pembayaran ({totalTickets} Tiket)
+              </span>
+              <span className="text-xl font-black text-slate-900 tracking-tight">
+                {formatRupiah(totalPrice)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={!salesOpen || (isAuthenticated && totalTickets === 0)}
+              onClick={() => {
+                if (!isAuthenticated) {
+                  if (onRequireLogin) {
+                    onRequireLogin(quantities);
+                  }
+                  return;
+                }
+                if (onCheckout) {
+                  onCheckout(quantities, totalPrice);
+                }
+              }}
+              className="w-full sm:w-auto px-7 py-3 rounded-xl bg-[#1D63E8] hover:bg-[#1650c4] text-white font-bold text-sm shadow-md hover:shadow-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {!salesOpen
+                ? "Penjualan Belum Dibuka"
+                : !isAuthenticated
+                  ? "Login untuk Lanjut Pembayaran"
+                  : "Lanjut ke Pembayaran"}
+            </button>
+          </div>
         </div>
       )}
     </div>
