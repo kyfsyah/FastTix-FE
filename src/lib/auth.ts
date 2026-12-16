@@ -86,6 +86,15 @@ export interface ApiError {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api";
 
+export function getSafeRedirectPath(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return null;
+  }
+  return trimmed;
+}
+
 // Helper to manage cookies for Next.js middleware and SSR
 function setCookie(name: string, value: string, days = 7) {
   if (typeof document === "undefined") return;
