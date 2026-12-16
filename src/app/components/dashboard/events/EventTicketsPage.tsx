@@ -5,6 +5,16 @@ import Link from "next/link";
 import { BackendEvent, eventService } from "@/lib/event";
 import { EventTicket, eventTicketService } from "@/lib/eventTicket";
 import { TicketCategory, ticketCategoryService } from "@/lib/ticketCategory";
+import {
+  findInternalRegularCategory,
+  findPreferredVenueAreaForCategory,
+  getCatVenueAreaOptions,
+  getEventTicketDisplayTitle,
+  getNonRegularTicketCategories,
+  isInternalRegularCategory,
+  normalizeCatArea,
+  sortEventTicketsForDisplay,
+} from "@/lib/ticketDisplay";
 import { VenueArea, venueService } from "@/lib/venue";
 import TableActionMenu from "../common/TableActionMenu";
 
@@ -247,22 +257,96 @@ export default function EventTicketsPage({
     [tickets, editingTicket]
   );
 
+  const regularCategory = useMemo(
+    () => findInternalRegularCategory(categories),
+    [categories]
+  );
+
+  const nonRegularCategories = useMemo(
+    () => getNonRegularTicketCategories(categories),
+    [categories]
+  );
+
+  const catAreaOptions = useMemo(
+    () => getCatVenueAreaOptions(areas),
+    [areas]
+  );
+
+  const nonCatAreas = useMemo(
+    () => areas.filter((a) => !normalizeCatArea(a.nama_area)),
+    [areas]
+  );
+
+  const sortedTickets = useMemo(
+    () => sortEventTicketsForDisplay(tickets),
+    [tickets]
+  );
+
   const selectedAreaObj = useMemo(
     () => areas.find((a) => String(a.id) === form.venue_area_id) || null,
     [areas, form.venue_area_id]
   );
 
+  const selectedSelectionKey = useMemo(() => {
+    const selectedCat = categories.find(
+      (c) => String(c.id) === form.kategori_id
+    );
+    if (
+      selectedCat &&
+      isInternalRegularCategory(selectedCat.nama_kategori) &&
+      selectedAreaObj &&
+      normalizeCatArea(selectedAreaObj.nama_area)
+    ) {
+      return `cat:${selectedAreaObj.id}`;
+    }
+    if (form.kategori_id) {
+      return `master:${form.kategori_id}`;
+    }
+    return "";
+  }, [categories, form.kategori_id, selectedAreaObj]);
+
+  const isSplitCatSelection = selectedSelectionKey.startsWith("cat:");
+
   const openCreateModal = () => {
     setEditingTicket(null);
-    const availableCat = categories[0];
-    const availableArea = areas.find((a) => !usedAreaIds.has(a.id));
+    const availableCatAreaOpt = catAreaOptions.find(
+      ({ area }) => !usedAreaIds.has(area.id)
+    );
 
-    setForm({
-      kategori_id: availableCat ? String(availableCat.id) : "",
-      venue_area_id: availableArea ? String(availableArea.id) : "",
-      harga: "",
-      kuota: availableArea ? String(availableArea.kapasitas) : "",
-    });
+    if (availableCatAreaOpt && regularCategory) {
+      setForm({
+        kategori_id: String(regularCategory.id),
+        venue_area_id: String(availableCatAreaOpt.area.id),
+        harga: "",
+        kuota: String(availableCatAreaOpt.area.kapasitas),
+      });
+    } else if (nonRegularCategories.length > 0) {
+      const firstCat = nonRegularCategories[0];
+      const preferredArea = findPreferredVenueAreaForCategory(
+        firstCat.nama_kategori,
+        areas,
+        usedAreaIds
+      );
+      setForm({
+        kategori_id: String(firstCat.id),
+        venue_area_id: preferredArea ? String(preferredArea.id) : "",
+        harga: "",
+        kuota: preferredArea ? String(preferredArea.kapasitas) : "",
+      });
+    } else {
+      const fallbackArea = areas.find((a) => !usedAreaIds.has(a.id));
+      setForm({
+        kategori_id: regularCategory
+          ? String(regularCategory.id)
+          : categories[0]
+            ? String(categories[0].id)
+            : "",
+        venue_area_id: fallbackArea ? String(fallbackArea.id) : "",
+        harga: "",
+        kuota: fallbackArea ? String(fallbackArea.kapasitas) : "",
+      });
+    }
+
     setError(null);
     setSuccess(null);
     setIsModalOpen(true);
@@ -279,6 +363,84 @@ export default function EventTicketsPage({
     setError(null);
     setSuccess(null);
     setIsModalOpen(true);
+  };
+
+  const applyAreaQuotaUpdate = (
+    nextKategoriId: string,
+    nextAreaId: string,
+    prevAreaId: string
+  ) => {
+    if (editingTicket) {
+      setForm((prev) => ({
+        ...prev,
+        kategori_id: nextKategoriId,
+        venue_area_id: nextAreaId,
+      }));
+      return;
+    }
+
+    const prevArea = areas.find((a) => String(a.id) === prevAreaId);
+    const nextArea = areas.find((a) => String(a.id) === nextAreaId);
+    const currentQuotaNum = Number(form.kuota);
+    const shouldAutoUpdateQuota =
+      !form.kuota ||
+      (prevArea && form.kuota === String(prevArea.kapasitas)) ||
+      (nextArea &&
+        Number.isFinite(currentQuotaNum) &&
+        currentQuotaNum > nextArea.kapasitas);
+
+    setForm((prev) => ({
+      ...prev,
+      kategori_id: nextKategoriId,
+      venue_area_id: nextAreaId,
+      kuota:
+        nextArea && shouldAutoUpdateQuota
+          ? String(nextArea.kapasitas)
+          : prev.kuota,
+    }));
+  };
+
+  const handleCategorySelectionChange = (selectionValue: string) => {
+    if (selectionValue.startsWith("cat:")) {
+      const areaId = selectionValue.slice(4);
+      const nextKatId = regularCategory
+        ? String(regularCategory.id)
+        : form.kategori_id;
+      applyAreaQuotaUpdate(nextKatId, areaId, form.venue_area_id);
+      return;
+    }
+
+    if (selectionValue.startsWith("master:")) {
+      const nextKatId = selectionValue.slice(7);
+      const selectedCat = categories.find((c) => String(c.id) === nextKatId);
+      if (editingTicket) {
+        setForm((prev) => ({
+          ...prev,
+          kategori_id: nextKatId,
+        }));
+        return;
+      }
+
+      const preferredArea = selectedCat
+        ? findPreferredVenueAreaForCategory(
+            selectedCat.nama_kategori,
+            areas,
+            usedAreaIds
+          )
+        : areas.find((a) => !usedAreaIds.has(a.id)) || null;
+      applyAreaQuotaUpdate(
+        nextKatId,
+        preferredArea ? String(preferredArea.id) : "",
+        form.venue_area_id
+      );
+      return;
+    }
+
+    setForm((prev) => ({ ...prev, kategori_id: "" }));
+  };
+
+  const handleVenueAreaChange = (nextAreaId: string) => {
+    applyAreaQuotaUpdate(form.kategori_id, nextAreaId, form.venue_area_id);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -381,7 +543,7 @@ export default function EventTicketsPage({
   };
 
   const handleDelete = async (ticket: EventTicket) => {
-    const label = ticket.kategori?.nama_kategori || `Ticket #${ticket.id}`;
+    const label = getEventTicketDisplayTitle(ticket);
     if (!window.confirm(`Delete event ticket "${label}"?`)) {
       return;
     }
@@ -457,7 +619,7 @@ export default function EventTicketsPage({
               onClick={openCreateModal}
               className="inline-flex items-center justify-center px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-            Add Event Ticket
+              Add Event Ticket
             </button>
           </div>
         </div>
@@ -499,8 +661,8 @@ export default function EventTicketsPage({
           }`}
         >
           <span>
-            The assigned venue has no venue areas yet. Please add at least one
-            area to the venue first.
+            The assigned venue has no venue areas yet. Please add venue areas
+            (e.g. CAT 1, CAT 2, CAT 3, VIP, VVIP) first.
           </span>
           <Link
             href={`/dashboard/venues/${event?.venue_id}`}
@@ -508,6 +670,18 @@ export default function EventTicketsPage({
           >
             Manage Venue Areas
           </Link>
+        </div>
+      )}
+
+      {!loading && !loadingLookups && catAreaOptions.length > 0 && !regularCategory && (
+        <div
+          className={`rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-700 ${
+            embedded ? "mx-5 mt-4" : ""
+          }`}
+        >
+          Internal ticket category &ldquo;Regular&rdquo; / &ldquo;Reguler&rdquo;
+          was not found. Please ask an admin to create it in Ticket Categories
+          before adding CAT 1, CAT 2, or CAT 3 tickets.
         </div>
       )}
 
@@ -576,27 +750,36 @@ export default function EventTicketsPage({
                     Loading event tickets...
                   </td>
                 </tr>
-              ) : tickets.length === 0 ? (
+              ) : sortedTickets.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
                     No ticket tiers created for this event yet.
                   </td>
                 </tr>
               ) : (
-                tickets.map((ticket) => (
+                sortedTickets.map((ticket) => (
                   <tr key={ticket.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 text-slate-500 font-mono text-xs">
                       #{ticket.id}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900">
-                        {ticket.kategori?.nama_kategori ||
-                          `Category #${ticket.kategori_id}`}
+                        {getEventTicketDisplayTitle(ticket)}
                       </div>
-                      {ticket.kategori?.deskripsi && (
-                        <div className="text-xs text-slate-400 truncate max-w-xs">
-                          {ticket.kategori.deskripsi}
+                      {isInternalRegularCategory(
+                        ticket.kategori?.nama_kategori
+                      ) ? (
+                        <div className="text-xs text-slate-400">
+                          Internal:{" "}
+                          {ticket.kategori?.nama_kategori ||
+                            `Category #${ticket.kategori_id}`}
                         </div>
+                      ) : (
+                        ticket.kategori?.deskripsi && (
+                          <div className="text-xs text-slate-400 truncate max-w-xs">
+                            {ticket.kategori.deskripsi}
+                          </div>
+                        )
                       )}
                     </td>
                     <td className="py-3 px-4">
@@ -663,9 +846,17 @@ export default function EventTicketsPage({
                   Ticket Category
                 </p>
                 <p className="font-semibold text-slate-900 mt-0.5">
-                  {viewingTicket.kategori?.nama_kategori ||
-                    `#${viewingTicket.kategori_id}`}
+                  {getEventTicketDisplayTitle(viewingTicket)}
                 </p>
+                {isInternalRegularCategory(
+                  viewingTicket.kategori?.nama_kategori
+                ) && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Internal Category:{" "}
+                    {viewingTicket.kategori?.nama_kategori ||
+                      `#${viewingTicket.kategori_id}`}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase text-slate-400">
@@ -756,55 +947,120 @@ export default function EventTicketsPage({
                 </label>
                 <select
                   required
-                  value={form.kategori_id}
-                  onChange={(e) =>
-                    setForm({ ...form, kategori_id: e.target.value })
+                  disabled={
+                    Boolean(editingTicket && editingTicket.terjual > 0) &&
+                    isSplitCatSelection
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
-                >
-                  <option value="">-- Select Ticket Category --</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.nama_kategori}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Venue Area <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  required
-                  disabled={Boolean(editingTicket && editingTicket.terjual > 0)}
-                  value={form.venue_area_id}
-                  onChange={(e) =>
-                    setForm({ ...form, venue_area_id: e.target.value })
-                  }
+                  value={selectedSelectionKey}
+                  onChange={(e) => handleCategorySelectionChange(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white disabled:bg-slate-50"
                 >
-                  <option value="">-- Select Venue Area --</option>
-                  {areas.map((area) => {
-                    const alreadyUsed = usedAreaIds.has(area.id);
-                    return (
-                      <option
-                        key={area.id}
-                        value={area.id}
-                        disabled={alreadyUsed}
-                      >
-                        {area.nama_area} ({area.tipe}, cap: {area.kapasitas})
-                        {alreadyUsed ? " (Already used)" : ""}
+                  <option value="">-- Select Ticket Category --</option>
+                  {catAreaOptions.length > 0 && (
+                    <optgroup label="Reguler (CAT 1 - CAT 3)">
+                      {catAreaOptions.map(({ area, cat }) => {
+                        const alreadyUsed = usedAreaIds.has(area.id);
+                        return (
+                          <option
+                            key={`cat:${area.id}`}
+                            value={`cat:${area.id}`}
+                            disabled={alreadyUsed || !regularCategory}
+                          >
+                            {cat.label} ({area.tipe}, cap: {area.kapasitas})
+                            {alreadyUsed ? " (Already used)" : ""}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  <optgroup label="VIP / VVIP / Lainnya">
+                    {nonRegularCategories.map((cat) => (
+                      <option key={`master:${cat.id}`} value={`master:${cat.id}`}>
+                        {cat.nama_kategori}
                       </option>
-                    );
-                  })}
+                    ))}
+                    {regularCategory &&
+                      (!isSplitCatSelection || !selectedAreaObj) && (
+                        <option value={`master:${regularCategory.id}`}>
+                          {regularCategory.nama_kategori} (Area Lain)
+                        </option>
+                      )}
+                  </optgroup>
                 </select>
-                {editingTicket && editingTicket.terjual > 0 && (
-                  <p className="text-[11px] text-amber-600 mt-1">
-                    Venue area cannot be changed after tickets have been sold.
-                  </p>
-                )}
+                {editingTicket &&
+                  editingTicket.terjual > 0 &&
+                  isSplitCatSelection && (
+                    <p className="text-[11px] text-amber-600 mt-1">
+                      CAT / Venue area cannot be changed after tickets have been
+                      sold.
+                    </p>
+                  )}
               </div>
+
+              {isSplitCatSelection ? (
+                <div className="rounded-lg border border-blue-100 bg-[#EEF4FF]/70 px-3.5 py-2.5 text-xs">
+                  <span className="font-semibold text-[#152D9C] block">
+                    Kategori Internal:{" "}
+                    {regularCategory?.nama_kategori || "Belum tersedia"}
+                  </span>
+                  <span className="text-[11px] text-slate-600 block mt-0.5">
+                    {selectedAreaObj
+                      ? `Terhubung otomatis ke area ${selectedAreaObj.nama_area} (${selectedAreaObj.tipe}, max ${selectedAreaObj.kapasitas}).`
+                      : "Terhubung otomatis ke kategori internal Regular / Reguler."}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Venue Area <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    required
+                    disabled={Boolean(editingTicket && editingTicket.terjual > 0)}
+                    value={form.venue_area_id}
+                    onChange={(e) => handleVenueAreaChange(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white disabled:bg-slate-50"
+                  >
+                    <option value="">-- Select Venue Area --</option>
+                    {nonCatAreas.map((area) => {
+                      const alreadyUsed = usedAreaIds.has(area.id);
+                      return (
+                        <option
+                          key={area.id}
+                          value={area.id}
+                          disabled={alreadyUsed}
+                        >
+                          {area.nama_area} ({area.tipe}, cap: {area.kapasitas})
+                          {alreadyUsed ? " (Already used)" : ""}
+                        </option>
+                      );
+                    })}
+                    {catAreaOptions.length > 0 && (
+                      <optgroup label="Area CAT 1-3">
+                        {catAreaOptions.map(({ area }) => {
+                          const alreadyUsed = usedAreaIds.has(area.id);
+                          return (
+                            <option
+                              key={area.id}
+                              value={area.id}
+                              disabled={alreadyUsed}
+                            >
+                              {area.nama_area} ({area.tipe}, cap:{" "}
+                              {area.kapasitas})
+                              {alreadyUsed ? " (Already used)" : ""}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
+                    )}
+                  </select>
+                  {editingTicket && editingTicket.terjual > 0 && (
+                    <p className="text-[11px] text-amber-600 mt-1">
+                      Venue area cannot be changed after tickets have been sold.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

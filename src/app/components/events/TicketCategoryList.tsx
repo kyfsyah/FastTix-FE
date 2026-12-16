@@ -98,7 +98,7 @@ export default function TicketCategoryList({
       ) : categories.length === 0 ? (
         <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
           <p className="text-sm font-medium text-slate-500">
-            Tiket CAT 1, CAT 2, atau CAT 3 belum tersedia untuk acara ini.
+            Belum ada kategori tiket yang tersedia untuk acara ini.
           </p>
         </div>
       ) : (

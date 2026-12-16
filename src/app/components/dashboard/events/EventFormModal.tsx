@@ -2,10 +2,18 @@
 
 import React, { useState } from "react";
 import { BackendEvent, EventPayload, eventService } from "@/lib/event";
+import { eventTicketService } from "@/lib/eventTicket";
 import { EventCategory } from "@/lib/category";
 import { Singer } from "@/lib/singer";
 import { Band } from "@/lib/band";
-import { Venue } from "@/lib/venue";
+import { TicketCategory, ticketCategoryService } from "@/lib/ticketCategory";
+import {
+  findInternalRegularCategory,
+  findPreferredVenueAreaForCategory,
+  getCatVenueAreaOptions,
+  getNonRegularTicketCategories,
+} from "@/lib/ticketDisplay";
+import { Venue, VenueArea, venueService } from "@/lib/venue";
 import PhotoUploadField from "../common/PhotoUploadField";
 
 export const EVENT_STATUSES = [
@@ -110,6 +118,22 @@ function buildInitialForm(
   };
 }
 
+interface TicketDraftEntry {
+  enabled: boolean;
+  venueAreaId: string;
+  harga: string;
+  kuota: string;
+}
+
+interface SelectableEventTierOption {
+  key: string;
+  label: string;
+  isSplitRegular: boolean;
+  kategoriId: number | null;
+  kategoriNama: string;
+  fixedArea: VenueArea | null;
+}
+
 interface EventFormModalProps {
   editingEvent: BackendEvent | null;
   categories: EventCategory[];
@@ -118,7 +142,11 @@ interface EventFormModalProps {
   venues: Venue[];
   isGlobalAdmin: boolean;
   onClose: () => void;
-  onSaved: (message: string, savedEvent?: BackendEvent) => Promise<void> | void;
+  onSaved: (
+    message: string,
+    savedEvent?: BackendEvent,
+    warningMessage?: string | null
+  ) => Promise<void> | void;
 }
 
 export default function EventFormModal({
@@ -147,6 +175,286 @@ export default function EventFormModal({
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Create-mode inline ticket category (CAT 1/2/3 split Regular + VIP/VVIP/other) setup state
+  const [ticketCategories, setTicketCategories] = useState<TicketCategory[]>(
+    []
+  );
+  const [venueAreasByVenueId, setVenueAreasByVenueId] = useState<
+    Record<string, VenueArea[]>
+  >({});
+  const [loadingVenueAreas, setLoadingVenueAreas] = useState(false);
+  const [venueAreasError, setVenueAreasError] = useState<string | null>(null);
+  const [ticketDrafts, setTicketDrafts] = useState<
+    Record<string, TicketDraftEntry>
+  >({});
+
+  React.useEffect(() => {
+    if (editingEvent) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await ticketCategoryService.getAll({ throwOnError: true });
+        if (!cancelled) {
+          setTicketCategories(list);
+        }
+      } catch {
+        // Handled when user enables ticket tiers
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [editingEvent]);
+
+  const regularCategory = React.useMemo(
+    () => findInternalRegularCategory(ticketCategories),
+    [ticketCategories]
+  );
+
+  const nonRegularCategories = React.useMemo(
+    () => getNonRegularTicketCategories(ticketCategories),
+    [ticketCategories]
+  );
+
+  const selectedVenueIdKey = form.venue_id.trim();
+  const currentVenueAreas = React.useMemo(
+    () =>
+      selectedVenueIdKey ? venueAreasByVenueId[selectedVenueIdKey] || [] : [],
+    [selectedVenueIdKey, venueAreasByVenueId]
+  );
+
+  const catAreaOptions = React.useMemo(
+    () => getCatVenueAreaOptions(currentVenueAreas),
+    [currentVenueAreas]
+  );
+
+  const selectableTierOptions: SelectableEventTierOption[] = React.useMemo(() => {
+    const splitCatTiers: SelectableEventTierOption[] = catAreaOptions.map(
+      ({ area, cat }) => ({
+        key: `cat:${area.id}`,
+        label: cat.label,
+        isSplitRegular: true,
+        kategoriId: regularCategory?.id ?? null,
+        kategoriNama: regularCategory?.nama_kategori || "Reguler",
+        fixedArea: area,
+      })
+    );
+
+    const otherTiers: SelectableEventTierOption[] = nonRegularCategories.map(
+      (cat) => ({
+        key: `master:${cat.id}`,
+        label: cat.nama_kategori,
+        isSplitRegular: false,
+        kategoriId: cat.id,
+        kategoriNama: cat.nama_kategori,
+        fixedArea: null,
+      })
+    );
+
+    return [...splitCatTiers, ...otherTiers];
+  }, [catAreaOptions, nonRegularCategories, regularCategory]);
+
+  const enabledTierDrafts = React.useMemo(
+    () =>
+      selectableTierOptions.filter((opt) => ticketDrafts[opt.key]?.enabled),
+    [selectableTierOptions, ticketDrafts]
+  );
+
+  React.useEffect(() => {
+    if (editingEvent || !selectedVenueIdKey) return;
+    if (venueAreasByVenueId[selectedVenueIdKey]) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const loadedAreas = await venueService.getAreas(selectedVenueIdKey, {
+          throwOnError: true,
+        });
+        if (!cancelled) {
+          setVenueAreasByVenueId((prev) => ({
+            ...prev,
+            [selectedVenueIdKey]: loadedAreas,
+          }));
+          setVenueAreasError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setVenueAreasError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load venue areas for ticket setup"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingVenueAreas(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [editingEvent, selectedVenueIdKey, venueAreasByVenueId]);
+
+  const handleVenueChange = (nextVenueId: string) => {
+    setForm((prev) => ({ ...prev, venue_id: nextVenueId }));
+    setTicketDrafts({});
+    setVenueAreasError(null);
+    const trimmed = nextVenueId.trim();
+    if (!editingEvent && trimmed && !venueAreasByVenueId[trimmed]) {
+      setLoadingVenueAreas(true);
+    } else {
+      setLoadingVenueAreas(false);
+    }
+  };
+
+  const toggleTierDraft = (option: SelectableEventTierOption) => {
+    setTicketDrafts((prev) => {
+      const existing = prev[option.key];
+      const nextEnabled = !existing?.enabled;
+
+      let resolvedArea: VenueArea | null = option.fixedArea;
+      if (!resolvedArea && existing?.venueAreaId) {
+        resolvedArea =
+          currentVenueAreas.find(
+            (a) => String(a.id) === existing.venueAreaId
+          ) || null;
+      }
+      if (!resolvedArea && !option.isSplitRegular && nextEnabled) {
+        const takenAreaIds = new Set<number>(
+          Object.entries(prev)
+            .filter(([k, v]) => k !== option.key && v.enabled && v.venueAreaId)
+            .map(([, v]) => Number(v.venueAreaId))
+            .filter((id) => Number.isInteger(id) && id > 0)
+        );
+        resolvedArea = findPreferredVenueAreaForCategory(
+          option.label,
+          currentVenueAreas,
+          takenAreaIds
+        );
+      }
+
+      return {
+        ...prev,
+        [option.key]: {
+          enabled: nextEnabled,
+          venueAreaId: resolvedArea ? String(resolvedArea.id) : existing?.venueAreaId || "",
+          harga: existing?.harga ?? "",
+          kuota:
+            existing?.kuota ||
+            (resolvedArea ? String(resolvedArea.kapasitas) : ""),
+        },
+      };
+    });
+  };
+
+  const updateTierDraftArea = (
+    option: SelectableEventTierOption,
+    nextAreaId: string
+  ) => {
+    setTicketDrafts((prev) => {
+      const existing = prev[option.key] || {
+        enabled: true,
+        venueAreaId: "",
+        harga: "",
+        kuota: "",
+      };
+      const prevArea = currentVenueAreas.find(
+        (a) => String(a.id) === existing.venueAreaId
+      );
+      const nextArea = currentVenueAreas.find(
+        (a) => String(a.id) === nextAreaId
+      );
+      const currentQuotaNum = Number(existing.kuota);
+      const shouldAutoUpdateQuota =
+        !existing.kuota ||
+        (prevArea && existing.kuota === String(prevArea.kapasitas)) ||
+        (nextArea &&
+          Number.isFinite(currentQuotaNum) &&
+          currentQuotaNum > nextArea.kapasitas);
+
+      return {
+        ...prev,
+        [option.key]: {
+          ...existing,
+          venueAreaId: nextAreaId,
+          kuota:
+            nextArea && shouldAutoUpdateQuota
+              ? String(nextArea.kapasitas)
+              : existing.kuota,
+        },
+      };
+    });
+  };
+
+  const updateTierDraftField = (
+    option: SelectableEventTierOption,
+    field: "harga" | "kuota",
+    value: string
+  ) => {
+    setTicketDrafts((prev) => {
+      const existing = prev[option.key] || {
+        enabled: true,
+        venueAreaId: option.fixedArea ? String(option.fixedArea.id) : "",
+        harga: "",
+        kuota: option.fixedArea ? String(option.fixedArea.kapasitas) : "",
+      };
+      return {
+        ...prev,
+        [option.key]: {
+          ...existing,
+          [field]: value,
+        },
+      };
+    });
+  };
+
+  const handleToggleAllTierDrafts = () => {
+    if (selectableTierOptions.length === 0) return;
+    const allEnabled = enabledTierDrafts.length === selectableTierOptions.length;
+    setTicketDrafts((prev) => {
+      const next = { ...prev };
+      const takenAreaIds = new Set<number>();
+
+      for (const opt of selectableTierOptions) {
+        if (opt.fixedArea && !allEnabled) {
+          takenAreaIds.add(opt.fixedArea.id);
+        }
+      }
+
+      for (const opt of selectableTierOptions) {
+        const existing = next[opt.key];
+        let area: VenueArea | null = opt.fixedArea;
+        if (!area && existing?.venueAreaId) {
+          const parsedExistingId = Number(existing.venueAreaId);
+          if (!takenAreaIds.has(parsedExistingId)) {
+            area =
+              currentVenueAreas.find((a) => a.id === parsedExistingId) || null;
+          }
+        }
+        if (!area && !opt.isSplitRegular && !allEnabled) {
+          area = findPreferredVenueAreaForCategory(
+            opt.label,
+            currentVenueAreas,
+            takenAreaIds
+          );
+        }
+        if (area && !allEnabled) {
+          takenAreaIds.add(area.id);
+        }
+
+        next[opt.key] = {
+          enabled: !allEnabled,
+          venueAreaId: area ? String(area.id) : existing?.venueAreaId || "",
+          harga: existing?.harga ?? "",
+          kuota: existing?.kuota || (area ? String(area.kapasitas) : ""),
+        };
+      }
+      return next;
+    });
+  };
 
   const toggleId = (list: number[], id: number) =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
@@ -215,6 +523,107 @@ export default function EventFormModal({
       payload.organizer_id = Number(form.organizer_id.trim());
     }
 
+    if (
+      !editingEvent &&
+      form.penjualan_dibuka &&
+      enabledTierDrafts.length === 0
+    ) {
+      setError(
+        "To open ticket sales immediately, select and configure at least one ticket category (CAT 1-3, VIP, VVIP, etc.), or set Ticket Sales to Closed first."
+      );
+      return;
+    }
+
+    const validatedTicketsToCreate: Array<{
+      label: string;
+      kategori_id: number;
+      venue_area_id: number;
+      harga: number;
+      kuota: number;
+    }> = [];
+
+    if (!editingEvent && enabledTierDrafts.length > 0) {
+      const usedAreaSet = new Set<number>();
+
+      for (const opt of enabledTierDrafts) {
+        const kategoriId = opt.isSplitRegular
+          ? (regularCategory?.id ?? 0)
+          : (opt.kategoriId ?? 0);
+        if (!kategoriId || kategoriId <= 0) {
+          setError(
+            opt.isSplitRegular
+              ? "Internal Regular / Reguler category was not found. Ask an admin to create it in Ticket Categories before adding CAT 1-3 tickets."
+              : `${opt.label}: Ticket category ID is invalid.`
+          );
+          return;
+        }
+
+        const draft = ticketDrafts[opt.key];
+        const venueAreaId = opt.fixedArea
+          ? opt.fixedArea.id
+          : Number(draft?.venueAreaId || 0);
+        const areaObj =
+          opt.fixedArea ||
+          currentVenueAreas.find((a) => a.id === venueAreaId) ||
+          null;
+
+        if (!venueAreaId || venueAreaId <= 0 || !areaObj) {
+          setError(
+            `${opt.label}: Please select a venue area for this ticket category.`
+          );
+          return;
+        }
+
+        if (usedAreaSet.has(venueAreaId)) {
+          setError(
+            `${opt.label}: Venue area "${areaObj.nama_area}" is already selected by another ticket category in this event.`
+          );
+          return;
+        }
+        usedAreaSet.add(venueAreaId);
+
+        const rawHarga = draft?.harga.trim() ?? "";
+        const rawKuota = draft?.kuota.trim() ?? "";
+        const hargaNum = Number(rawHarga);
+        const kuotaNum = Number(rawKuota);
+
+        if (
+          rawHarga === "" ||
+          !Number.isInteger(hargaNum) ||
+          hargaNum < 0
+        ) {
+          setError(
+            `${opt.label}: Price must be filled with a non-negative whole number.`
+          );
+          return;
+        }
+        if (
+          rawKuota === "" ||
+          !Number.isInteger(kuotaNum) ||
+          kuotaNum < 0
+        ) {
+          setError(
+            `${opt.label}: Quota must be filled with a non-negative whole number.`
+          );
+          return;
+        }
+        if (kuotaNum > areaObj.kapasitas) {
+          setError(
+            `${opt.label}: Quota cannot exceed area capacity (${areaObj.kapasitas}).`
+          );
+          return;
+        }
+
+        validatedTicketsToCreate.push({
+          label: opt.label,
+          kategori_id: kategoriId,
+          venue_area_id: venueAreaId,
+          harga: hargaNum,
+          kuota: kuotaNum,
+        });
+      }
+    }
+
     try {
       setSubmitting(true);
       if (editingEvent) {
@@ -222,7 +631,61 @@ export default function EventFormModal({
         await onSaved(res.message || "Event updated successfully", res.data);
       } else {
         const res = await eventService.create(payload);
-        await onSaved(res.message || "Event created successfully", res.data);
+        const createdEvent = res.data;
+
+        if (createdEvent?.id && validatedTicketsToCreate.length > 0) {
+          const results = await Promise.allSettled(
+            validatedTicketsToCreate.map((item) =>
+              eventTicketService.create(createdEvent.id, {
+                kategori_id: item.kategori_id,
+                venue_area_id: item.venue_area_id,
+                harga: item.harga,
+                kuota: item.kuota,
+              })
+            )
+          );
+
+          const failedLabels: string[] = [];
+          const createdLabels: string[] = [];
+          results.forEach((result, idx) => {
+            const label = validatedTicketsToCreate[idx].label;
+            if (result.status === "fulfilled") {
+              createdLabels.push(label);
+            } else {
+              const reason =
+                result.reason instanceof Error
+                  ? result.reason.message
+                  : "failed to create";
+              failedLabels.push(`${label} (${reason})`);
+            }
+          });
+
+          if (failedLabels.length > 0) {
+            await onSaved(
+              `Event "${createdEvent.nama_konser}" was created${
+                createdLabels.length > 0
+                  ? ` with ${createdLabels.join(", ")}`
+                  : ""
+              }.`,
+              createdEvent,
+              `Some ticket tiers failed to create: ${failedLabels.join(
+                "; "
+              )}. Please complete them in Manage Tickets.`
+            );
+          } else {
+            await onSaved(
+              `Event "${createdEvent.nama_konser}" and ${createdLabels.join(
+                ", "
+              )} ticket tier(s) created successfully.`,
+              createdEvent
+            );
+          }
+        } else {
+          await onSaved(
+            res.message || "Event created successfully",
+            createdEvent
+          );
+        }
       }
       onClose();
     } catch (err) {
@@ -371,7 +834,7 @@ export default function EventFormModal({
               </label>
               <select
                 value={form.venue_id}
-                onChange={(e) => setForm({ ...form, venue_id: e.target.value })}
+                onChange={(e) => handleVenueChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
               >
                 <option value="">-- No Venue --</option>
@@ -401,6 +864,208 @@ export default function EventFormModal({
               </div>
             )}
           </div>
+
+          {/* Inline Ticket Category & Price Setup during Event Creation */}
+          {!editingEvent && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900">
+                    Ticket Categories &amp; Pricing
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Regular is split into CAT 1, CAT 2, CAT 3 (stored internally
+                    as {regularCategory?.nama_kategori || "Regular / Reguler"}),
+                    while VIP / VVIP / other categories stay selectable.
+                  </p>
+                </div>
+
+                {selectedVenueIdKey && selectableTierOptions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleAllTierDrafts}
+                    className="px-2.5 py-1 rounded-md border border-[#1D63E8]/30 bg-white text-[11px] font-semibold text-[#1D63E8] hover:bg-blue-50 transition cursor-pointer"
+                  >
+                    {enabledTierDrafts.length === selectableTierOptions.length
+                      ? "Unselect All"
+                      : "Select All"}
+                  </button>
+                )}
+              </div>
+
+              {!selectedVenueIdKey ? (
+                <p className="text-xs text-slate-500 rounded-lg border border-dashed border-slate-200 bg-white px-3 py-2.5">
+                  Select a Venue above to choose categories (CAT 1-3, VIP, VVIP,
+                  etc.) and set prices right away, or configure them later in
+                  Manage Tickets.
+                </p>
+              ) : loadingVenueAreas ? (
+                <div className="h-16 rounded-lg bg-slate-100 animate-pulse" />
+              ) : venueAreasError ? (
+                <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                  {venueAreasError}
+                </div>
+              ) : currentVenueAreas.length === 0 ? (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  Selected venue does not have any venue areas yet.
+                </p>
+              ) : selectableTierOptions.length === 0 ? (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  No ticket categories or CAT 1-3 areas available for this
+                  venue.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {catAreaOptions.length > 0 && !regularCategory && (
+                    <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                      Internal &ldquo;Regular&rdquo; / &ldquo;Reguler&rdquo;
+                      ticket category was not found in master data (required if
+                      you select CAT 1, CAT 2, or CAT 3).
+                    </div>
+                  )}
+
+                  {selectableTierOptions.map((opt) => {
+                    const draft = ticketDrafts[opt.key];
+                    const isChecked = Boolean(draft?.enabled);
+                    const chosenAreaId = opt.fixedArea
+                      ? opt.fixedArea.id
+                      : Number(draft?.venueAreaId || 0);
+                    const chosenAreaObj =
+                      opt.fixedArea ||
+                      currentVenueAreas.find((a) => a.id === chosenAreaId) ||
+                      null;
+
+                    return (
+                      <div
+                        key={opt.key}
+                        className={`rounded-lg border p-3 transition ${
+                          isChecked
+                            ? "border-[#1D63E8]/50 bg-white shadow-2xs"
+                            : "border-slate-200 bg-white/70"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="flex items-center gap-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleTierDraft(opt)}
+                              className="w-4 h-4 accent-[#1D63E8]"
+                            />
+                            <span className="text-xs font-bold text-slate-900">
+                              {opt.label}
+                            </span>
+                            {opt.fixedArea && (
+                              <span className="text-[11px] text-slate-500 capitalize">
+                                ({opt.fixedArea.tipe}, max{" "}
+                                {opt.fixedArea.kapasitas})
+                              </span>
+                            )}
+                          </label>
+                          {isChecked && opt.isSplitRegular && (
+                            <span className="text-[10px] font-semibold text-[#152D9C] bg-[#EEF4FF] px-2 py-0.5 rounded-full">
+                              Internal: {opt.kategoriNama}
+                            </span>
+                          )}
+                        </div>
+
+                        {isChecked && (
+                          <div
+                            className={`grid grid-cols-1 ${
+                              opt.fixedArea
+                                ? "sm:grid-cols-2"
+                                : "sm:grid-cols-3"
+                            } gap-2.5 mt-3 pt-2.5 border-t border-slate-100`}
+                          >
+                            {!opt.fixedArea && (
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                  Venue Area{" "}
+                                  <span className="text-rose-500">*</span>
+                                </label>
+                                <select
+                                  required
+                                  value={draft?.venueAreaId || ""}
+                                  onChange={(e) =>
+                                    updateTierDraftArea(opt, e.target.value)
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
+                                >
+                                  <option value="">-- Select Area --</option>
+                                  {currentVenueAreas.map((area) => (
+                                    <option key={area.id} value={area.id}>
+                                      {area.nama_area} ({area.tipe}, max{" "}
+                                      {area.kapasitas})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Price (IDR){" "}
+                                <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                required
+                                value={draft?.harga ?? ""}
+                                onChange={(e) =>
+                                  updateTierDraftField(
+                                    opt,
+                                    "harga",
+                                    e.target.value
+                                  )
+                                }
+                                placeholder="e.g. 250000"
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                                Quota <span className="text-rose-500">*</span>
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={chosenAreaObj?.kapasitas}
+                                required
+                                value={
+                                  draft?.kuota ??
+                                  (chosenAreaObj
+                                    ? String(chosenAreaObj.kapasitas)
+                                    : "")
+                                }
+                                onChange={(e) =>
+                                  updateTierDraftField(
+                                    opt,
+                                    "kuota",
+                                    e.target.value
+                                  )
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {form.penjualan_dibuka && enabledTierDrafts.length === 0 && (
+                <p className="text-[11px] font-medium text-amber-700">
+                  Tip: Ticket Sales is set to Open — enable at least one
+                  category above or keep Ticket Sales Closed until tickets are
+                  ready.
+                </p>
+              )}
+            </div>
+          )}
 
           <PhotoUploadField
             label="Poster Image"

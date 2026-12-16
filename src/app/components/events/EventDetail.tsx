@@ -15,7 +15,7 @@ import {
   eventTicketService,
   formatStartingPrice,
 } from "@/lib/eventTicket";
-import { getCustomerCatTickets } from "@/lib/ticketDisplay";
+import { getCustomerSelectableTickets } from "@/lib/ticketDisplay";
 
 interface EventDetailProps {
   eventId: string;
@@ -152,21 +152,24 @@ export default function EventDetail({ eventId }: EventDetailProps) {
   }, [eventId]);
 
   const mappedTickets: TicketCategory[] = useMemo(() => {
-    return getCustomerCatTickets(eventTickets).map(({ ticket, cat }) => {
-      const remaining = Math.max(0, ticket.kuota - ticket.terjual);
-      return {
-        id: ticket.id,
-        name: cat.label,
-        price: ticket.harga,
-        description: "",
-        available: remaining > 0,
-        quota: ticket.kuota,
-        sold: ticket.terjual,
-        remainingQuota: remaining,
-        venueAreaType: ticket.venue_area?.tipe,
-        maxPerOrder: 5,
-      };
-    });
+    return getCustomerSelectableTickets(eventTickets).map(
+      ({ ticket, displayName, description, venueAreaName, venueAreaType }) => {
+        const remaining = Math.max(0, ticket.kuota - ticket.terjual);
+        return {
+          id: ticket.id,
+          name: displayName,
+          price: ticket.harga,
+          description,
+          available: remaining > 0,
+          quota: ticket.kuota,
+          sold: ticket.terjual,
+          remainingQuota: remaining,
+          venueAreaName,
+          venueAreaType,
+          maxPerOrder: 5,
+        };
+      }
+    );
   }, [eventTickets]);
 
   const lowestPrice = useMemo(() => {

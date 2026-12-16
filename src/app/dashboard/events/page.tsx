@@ -29,6 +29,11 @@ export default function DashboardEventsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [actionEventLink, setActionEventLink] = useState<{
+    id: number;
+    title: string;
+    hasWarning: boolean;
+  } | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<BackendEvent | null>(null);
@@ -135,6 +140,7 @@ export default function DashboardEventsPage() {
     setEditingEvent(null);
     setError(null);
     setSuccess(null);
+    setActionEventLink(null);
     setIsModalOpen(true);
   };
 
@@ -142,6 +148,7 @@ export default function DashboardEventsPage() {
     setEditingEvent(evt);
     setError(null);
     setSuccess(null);
+    setActionEventLink(null);
     setIsModalOpen(true);
   };
 
@@ -206,14 +213,30 @@ export default function DashboardEventsPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex flex-wrap items-center justify-between gap-2">
+          <span>{error}</span>
+          {actionEventLink?.hasWarning && (
+            <Link
+              href={`/dashboard/events/${actionEventLink.id}/tickets`}
+              className="px-3 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold transition shrink-0"
+            >
+              Complete Tickets for {actionEventLink.title} →
+            </Link>
+          )}
         </div>
       )}
 
       {success && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {success}
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 flex flex-wrap items-center justify-between gap-2">
+          <span>{success}</span>
+          {actionEventLink && !actionEventLink.hasWarning && (
+            <Link
+              href={`/dashboard/events/${actionEventLink.id}/tickets`}
+              className="px-3 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition shrink-0"
+            >
+              Manage Tickets →
+            </Link>
+          )}
         </div>
       )}
 
@@ -397,8 +420,22 @@ export default function DashboardEventsPage() {
           venues={venues}
           isGlobalAdmin={authService.isGlobalAdmin(currentUser)}
           onClose={() => setIsModalOpen(false)}
-          onSaved={async (msg) => {
+          onSaved={async (msg, savedEvent, warningMessage) => {
             setSuccess(msg);
+            if (warningMessage) {
+              setError(warningMessage);
+            } else {
+              setError(null);
+            }
+            if (!editingEvent && savedEvent?.id) {
+              setActionEventLink({
+                id: savedEvent.id,
+                title: savedEvent.nama_konser,
+                hasWarning: Boolean(warningMessage),
+              });
+            } else {
+              setActionEventLink(null);
+            }
             await loadData();
           }}
         />

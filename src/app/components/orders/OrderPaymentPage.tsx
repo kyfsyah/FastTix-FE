@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Navbar from "@/app/components/common/Navbar";
 import Footer from "@/app/components/common/Footer";
 import { authService } from "@/lib/auth";
@@ -14,21 +14,26 @@ import {
 } from "@/lib/order";
 import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
 
+interface SnapCallbacks {
+  onSuccess?: (result: unknown) => void;
+  onPending?: (result: unknown) => void;
+  onError?: (result: unknown) => void;
+  onClose?: () => void;
+}
+
 declare global {
   interface Window {
     snap?: {
-      pay: (
+      pay: (snapToken: string, callbacks?: SnapCallbacks) => void;
+      embed?: (
         snapToken: string,
-        callbacks?: {
-          onSuccess?: (result: unknown) => void;
-          onPending?: (result: unknown) => void;
-          onError?: (result: unknown) => void;
-          onClose?: () => void;
-        }
+        options: SnapCallbacks & { embedId: string }
       ) => void;
     };
   }
 }
+
+const SNAP_CONTAINER_ID = "fasttix-midtrans-snap-container";
 
 interface OrderPaymentPageProps {
   orderId: number;
@@ -106,8 +111,6 @@ function loadSnapScript(clientKey: string): Promise<boolean> {
 
 export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const shouldAutostart = searchParams.get("autostart") === "1";
 
   const [order, setOrder] = useState<Order | null>(null);
   const [loadingOrder, setLoadingOrder] = useState(true);
@@ -116,12 +119,14 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
   const [verifyingPaid, setVerifyingPaid] = useState(false);
   const [payData, setPayData] = useState<PayOrderData | null>(null);
   const [snapLoaded, setSnapLoaded] = useState(false);
+  const [embedFailed, setEmbedFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const autoStartedRef = useRef(false);
   const redirectingRef = useRef(false);
+  const embeddedTokenRef = useRef<string | null>(null);
 
   const redirectToTickets = useCallback(() => {
     if (redirectingRef.current) return;
@@ -202,42 +207,47 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
     return () => clearInterval(timer);
   }, [order]);
 
-  const openSnapPopup = useCallback(
-    (token: string) => {
-      if (!window.snap || !token) return false;
-      window.snap.pay(token, {
-        onSuccess: () => {
-          setVerifyingPaid(true);
-          setNotice(
-            "Pembayaran berhasil dikirim! Menunggu konfirmasi & penerbitan QR e-ticket..."
-          );
-          fetchOrder(true);
-        },
-        onPending: () => {
-          setNotice(
-            "Instruksi pembayaran sudah dibuat. Selesaikan pembayaran lalu status akan terbarui otomatis."
-          );
-          fetchOrder(true);
-        },
-        onError: () => {
-          setError(
-            "Terjadi kendala saat memproses pembayaran di Midtrans. Anda dapat mencoba kembali."
-          );
-        },
-        onClose: () => {
-          setNotice(
-            "Jendela Midtrans ditutup. Jika Anda sudah menyelesaikan pembayaran, klik Cek Status Pembayaran."
-          );
-          fetchOrder(true);
-        },
-      });
-      return true;
-    },
+  const buildSnapCallbacks = useCallback(
+    (): SnapCallbacks => ({
+      onSuccess: () => {
+        setVerifyingPaid(true);
+        setNotice(
+          "Pembayaran berhasil dikirim! Menunggu konfirmasi & penerbitan QR e-ticket..."
+        );
+        fetchOrder(true);
+      },
+      onPending: () => {
+        setNotice(
+          "Instruksi pembayaran sudah dibuat. Selesaikan pembayaran lalu status akan terbarui otomatis."
+        );
+        fetchOrder(true);
+      },
+      onError: () => {
+        setError(
+          "Terjadi kendala saat memproses pembayaran di Midtrans. Anda dapat mencoba kembali."
+        );
+      },
+      onClose: () => {
+        setNotice(
+          "Sesi Midtrans ditutup. Jika Anda sudah menyelesaikan pembayaran, klik Cek Status Pembayaran."
+        );
+        fetchOrder(true);
+      },
+    }),
     [fetchOrder]
   );
 
+  const openSnapPopup = useCallback(
+    (token: string) => {
+      if (!window.snap || !token) return false;
+      window.snap.pay(token, buildSnapCallbacks());
+      return true;
+    },
+    [buildSnapCallbacks]
+  );
+
   const handleCreateOrResumePayment = useCallback(
-    async (launchPopupIfAvailable = true) => {
+    async (launchPopupIfEmbedUnavailable = false) => {
       setError(null);
       setNotice(null);
 
@@ -246,12 +256,17 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
         const res = await orderService.payOrder(orderId);
         setPayData(res.data);
 
-        if (launchPopupIfAvailable && MIDTRANS_CLIENT_KEY) {
-          const ready = snapLoaded || (await loadSnapScript(MIDTRANS_CLIENT_KEY));
+        if (MIDTRANS_CLIENT_KEY) {
+          const ready =
+            snapLoaded || (await loadSnapScript(MIDTRANS_CLIENT_KEY));
           if (ready) {
             setSnapLoaded(true);
-            openSnapPopup(res.data.snap_token);
-            return;
+            if (
+              launchPopupIfEmbedUnavailable &&
+              (!window.snap?.embed || embedFailed)
+            ) {
+              openSnapPopup(res.data.snap_token);
+            }
           }
         }
       } catch (err) {
@@ -270,7 +285,7 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
         setInitiatingPay(false);
       }
     },
-    [fetchOrder, openSnapPopup, orderId, snapLoaded]
+    [embedFailed, fetchOrder, openSnapPopup, orderId, snapLoaded]
   );
 
   // Auto-initiate Midtrans Snap transaction cleanly once pending order loads
@@ -296,21 +311,59 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
     let active = true;
     Promise.resolve().then(() => {
       if (active) {
-        handleCreateOrResumePayment(
-          shouldAutostart && Boolean(MIDTRANS_CLIENT_KEY)
-        );
+        handleCreateOrResumePayment(false);
       }
     });
     return () => {
       active = false;
     };
-  }, [
-    handleCreateOrResumePayment,
-    loadingOrder,
-    order,
-    payData,
-    shouldAutostart,
-  ]);
+  }, [handleCreateOrResumePayment, loadingOrder, order, payData]);
+
+  // Mount Midtrans Snap Embedded UI inside the page container when ready
+  const currentExpiresMs =
+    order?.expired_at && !Number.isNaN(new Date(order.expired_at).getTime())
+      ? new Date(order.expired_at).getTime()
+      : 0;
+  const canEmbedSnap = Boolean(
+    MIDTRANS_CLIENT_KEY &&
+      snapLoaded &&
+      !embedFailed &&
+      payData?.snap_token &&
+      order?.status === "pending" &&
+      currentExpiresMs - nowMs >= 60_000
+  );
+
+  useEffect(() => {
+    if (!canEmbedSnap || !payData?.snap_token) {
+      return;
+    }
+    if (embeddedTokenRef.current === payData.snap_token) {
+      return;
+    }
+
+    const embedFn = window.snap?.embed;
+    const container = document.getElementById(SNAP_CONTAINER_ID);
+    if (!embedFn) {
+      Promise.resolve().then(() => setEmbedFailed(true));
+      return;
+    }
+    if (!container) {
+      return;
+    }
+
+    container.innerHTML = "";
+    embeddedTokenRef.current = payData.snap_token;
+
+    try {
+      embedFn(payData.snap_token, {
+        embedId: SNAP_CONTAINER_ID,
+        ...buildSnapCallbacks(),
+      });
+    } catch {
+      embeddedTokenRef.current = null;
+      Promise.resolve().then(() => setEmbedFailed(true));
+    }
+  }, [buildSnapCallbacks, canEmbedSnap, payData?.snap_token]);
 
   // Poll order status automatically while waiting for webhook settlement
   useEffect(() => {
@@ -616,23 +669,57 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
                       Metode Pembayaran Midtrans Snap
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      Lanjutkan pembayaran melalui Midtrans (QRIS, Virtual
-                      Account, E-Wallet, atau Kartu). Setelah pembayaran
-                      terkonfirmasi, Anda otomatis diarahkan ke halaman QR
-                      Check-In.
+                      Pilih metode pembayaran (QRIS, Virtual Account, E-Wallet,
+                      atau Kartu) melalui Midtrans. Setelah terkonfirmasi, Anda
+                      otomatis diarahkan ke halaman QR Check-In.
                     </p>
                   </div>
 
+                  {!MIDTRANS_CLIENT_KEY && (
+                    <div className="rounded-xl border border-blue-100 bg-[#EEF4FF]/70 px-4 py-3 text-[11.5px] text-[#152D9C]">
+                      Untuk menampilkan panel pembayaran Midtrans tertanam
+                      langsung di halaman ini, tambahkan{" "}
+                      <code className="font-mono font-bold">
+                        NEXT_PUBLIC_MIDTRANS_CLIENT_KEY
+                      </code>{" "}
+                      pada <code className="font-mono">.env</code> frontend.
+                      Saat ini Anda dapat langsung membayar via tombol Midtrans
+                      di bawah.
+                    </div>
+                  )}
+
+                  {canEmbedSnap && (
+                    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="font-semibold text-slate-700">
+                          Midtrans Snap Checkout
+                        </span>
+                        {payData?.midtrans_order_id && (
+                          <span className="font-mono">
+                            {payData.midtrans_order_id}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        id={SNAP_CONTAINER_ID}
+                        className="w-full min-h-[420px] bg-white [&>iframe]:w-full"
+                      />
+                    </div>
+                  )}
+
                   <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
-                    {MIDTRANS_CLIENT_KEY && snapLoaded && payData?.snap_token && (
-                      <button
-                        type="button"
-                        onClick={() => openSnapPopup(payData.snap_token)}
-                        className="px-6 py-3 rounded-xl bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                      >
-                        Bayar via Popup Midtrans Snap
-                      </button>
-                    )}
+                    {MIDTRANS_CLIENT_KEY &&
+                      snapLoaded &&
+                      !canEmbedSnap &&
+                      payData?.snap_token && (
+                        <button
+                          type="button"
+                          onClick={() => openSnapPopup(payData.snap_token)}
+                          className="px-6 py-3 rounded-xl bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                        >
+                          Bayar via Popup Midtrans Snap
+                        </button>
+                      )}
 
                     {payData?.redirect_url ? (
                       <a
@@ -640,12 +727,14 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
                         target="_blank"
                         rel="noopener noreferrer"
                         className={`px-6 py-3 rounded-xl text-xs font-bold text-center transition ${
-                          MIDTRANS_CLIENT_KEY && snapLoaded
+                          canEmbedSnap || (MIDTRANS_CLIENT_KEY && snapLoaded)
                             ? "border border-[#1D63E8] text-[#1D63E8] hover:bg-blue-50"
                             : "bg-[#1D63E8] hover:bg-[#152D9C] text-white shadow-sm"
                         }`}
                       >
-                        Buka Halaman Pembayaran Midtrans
+                        {canEmbedSnap
+                          ? "Buka di Tab Midtrans"
+                          : "Buka Halaman Pembayaran Midtrans"}
                       </a>
                     ) : (
                       <button

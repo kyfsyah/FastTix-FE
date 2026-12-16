@@ -11,6 +11,11 @@ import { Band, bandService } from "@/lib/band";
 import { Venue, venueService } from "@/lib/venue";
 import EventFormModal, { statusBadgeClass } from "./EventFormModal";
 import EventTicketsPage from "./EventTicketsPage";
+import {
+  getEventTicketDisplayTitle,
+  isInternalRegularCategory,
+  sortEventTicketsForDisplay,
+} from "@/lib/ticketDisplay";
 
 interface EventDetailDashboardPageProps {
   eventId: number;
@@ -863,15 +868,24 @@ export default function EventDetailDashboardPage({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-sm">
-                        {tickets.map((t) => (
+                        {sortEventTicketsForDisplay(tickets).map((t) => (
                           <tr key={t.id} className="hover:bg-slate-50/70">
                             <td className="py-3 px-4 font-semibold text-slate-800">
-                              {t.kategori?.nama_kategori ||
-                                `Category #${t.kategori_id}`}
-                              {t.venue_area?.nama_area && (
+                              {getEventTicketDisplayTitle(t)}
+                              {isInternalRegularCategory(
+                                t.kategori?.nama_kategori
+                              ) ? (
                                 <span className="block text-xs font-normal text-slate-400">
-                                  {t.venue_area.nama_area}
+                                  Internal:{" "}
+                                  {t.kategori?.nama_kategori ||
+                                    `Category #${t.kategori_id}`}
                                 </span>
+                              ) : (
+                                t.venue_area?.nama_area && (
+                                  <span className="block text-xs font-normal text-slate-400">
+                                    Area: {t.venue_area.nama_area}
+                                  </span>
+                                )
                               )}
                             </td>
                             <td className="py-3 px-4 text-slate-600">
