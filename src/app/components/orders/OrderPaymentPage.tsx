@@ -127,6 +127,7 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
   const autoStartedRef = useRef(false);
   const redirectingRef = useRef(false);
   const embeddedTokenRef = useRef<string | null>(null);
+  const syncPromiseRef = useRef<Promise<Order | null> | null>(null);
 
   const redirectToTickets = useCallback(() => {
     if (redirectingRef.current) return;
@@ -174,6 +175,60 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
     [orderId, redirectToTickets, router]
   );
 
+  const syncAndRefreshOrder = useCallback(
+    async (silent = true): Promise<Order | null> => {
+      if (redirectingRef.current) return null;
+      if (syncPromiseRef.current) {
+        return syncPromiseRef.current;
+      }
+
+      const task = (async () => {
+        let syncErrMessage: string | null = null;
+        try {
+          const syncRes = await orderService.syncPayment(orderId);
+          if (syncRes.data?.order_status === "paid") {
+            setError(null);
+            const refreshed = await fetchOrder(true);
+            if (!redirectingRef.current) {
+              redirectToTickets();
+            }
+            return refreshed;
+          }
+        } catch (err) {
+          if (err instanceof OrderApiError && err.status === 401) {
+            authService.clearSession();
+            router.replace(
+              `/login?redirect=${encodeURIComponent(`/orders/${orderId}/pay`)}`
+            );
+            return null;
+          }
+          syncErrMessage =
+            err instanceof Error
+              ? err.message
+              : "Gagal memeriksa status pembayaran ke Midtrans.";
+        }
+
+        const latest = await fetchOrder(silent);
+        if (latest && latest.status === "pending" && !silent) {
+          if (syncErrMessage) {
+            setError(syncErrMessage);
+          } else {
+            setNotice(
+              "Pembayaran di Midtrans masih berstatus pending. Selesaikan pembayaran lalu klik Cek Status beberapa detik lagi."
+            );
+          }
+        }
+        return latest;
+      })().finally(() => {
+        syncPromiseRef.current = null;
+      });
+
+      syncPromiseRef.current = task;
+      return task;
+    },
+    [fetchOrder, orderId, redirectToTickets, router]
+  );
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -212,15 +267,15 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
       onSuccess: () => {
         setVerifyingPaid(true);
         setNotice(
-          "Pembayaran berhasil dikirim! Menunggu konfirmasi & penerbitan QR e-ticket..."
+          "Pembayaran berhasil dikirim! Memverifikasi status & menerbitkan QR e-ticket..."
         );
-        fetchOrder(true);
+        syncAndRefreshOrder(true);
       },
       onPending: () => {
         setNotice(
           "Instruksi pembayaran sudah dibuat. Selesaikan pembayaran lalu status akan terbarui otomatis."
         );
-        fetchOrder(true);
+        syncAndRefreshOrder(true);
       },
       onError: () => {
         setError(
@@ -231,10 +286,10 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
         setNotice(
           "Sesi Midtrans ditutup. Jika Anda sudah menyelesaikan pembayaran, klik Cek Status Pembayaran."
         );
-        fetchOrder(true);
+        syncAndRefreshOrder(true);
       },
     }),
-    [fetchOrder]
+    [syncAndRefreshOrder]
   );
 
   const openSnapPopup = useCallback(
@@ -377,13 +432,13 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
     const intervalMs = verifyingPaid ? 2000 : 5000;
     const interval = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
-        fetchOrder(true);
+        syncAndRefreshOrder(true);
       }
     }, intervalMs);
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
-        fetchOrder(true);
+        syncAndRefreshOrder(true);
       }
     };
     window.addEventListener("focus", handleVisibilityOrFocus);
@@ -394,17 +449,14 @@ export default function OrderPaymentPage({ orderId }: OrderPaymentPageProps) {
       window.removeEventListener("focus", handleVisibilityOrFocus);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
     };
-  }, [fetchOrder, order, payData, verifyingPaid]);
+  }, [order, payData, syncAndRefreshOrder, verifyingPaid]);
 
   const handleManualCheckStatus = async () => {
+    setError(null);
+    setNotice(null);
     setCheckingStatus(true);
-    const updated = await fetchOrder(false);
+    await syncAndRefreshOrder(false);
     setCheckingStatus(false);
-    if (updated && updated.status === "pending") {
-      setNotice(
-        "Pembayaran masih berstatus pending. Pastikan transaksi Midtrans sudah selesai, lalu coba beberapa detik lagi."
-      );
-    }
   };
 
   const expiresMs =

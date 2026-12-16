@@ -62,6 +62,23 @@ export interface VenueSeatPayload {
   baris?: string | null;
 }
 
+export interface BulkVenueSeatPayload {
+  rows: string[];
+  start_number: number;
+  end_number: number;
+  prefix?: string;
+  separator?: string;
+}
+
+export interface BulkVenueSeatResponse {
+  message: string;
+  data: {
+    created_count: number;
+    skipped_count: number;
+    seats: VenueSeat[];
+  };
+}
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api";
 
@@ -379,6 +396,27 @@ export const venueService = {
       throw new Error(data.message || "Failed to create venue seat");
     }
     return data;
+  },
+
+  async createBulkSeats(
+    areaId: number | string,
+    payload: BulkVenueSeatPayload
+  ): Promise<BulkVenueSeatResponse> {
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/venue-areas/${areaId}/seats/bulk`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || "Failed to bulk create venue seats");
+    }
+    return data as BulkVenueSeatResponse;
   },
 
   async updateSeat(

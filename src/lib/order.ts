@@ -36,7 +36,14 @@ export interface OrderPaymentSummary {
   verified_at?: string | null;
 }
 
-export interface OrderIssuedTicket {
+export interface TicketSeatInfo {
+  venue_seat_id?: number | null;
+  nomor_kursi?: string | null;
+  baris_kursi?: string | null;
+  tipe_area?: "seating" | "standing" | string;
+}
+
+export interface OrderIssuedTicket extends TicketSeatInfo {
   id: number;
   order_item_id: number;
   kode_tiket: string;
@@ -47,7 +54,7 @@ export interface OrderIssuedTicket {
   nama_tiket: string;
 }
 
-export interface CustomerTicket {
+export interface CustomerTicket extends TicketSeatInfo {
   id: number;
   order_id: number;
   order_item_id: number;
@@ -79,6 +86,37 @@ export interface PayOrderData {
 export interface PayOrderResponse {
   message: string;
   data: PayOrderData;
+}
+
+export interface SyncOrderPaymentData {
+  midtrans_order_id?: string;
+  order_id: number;
+  order_status: string;
+  payment_id?: number;
+  payment_status?: string;
+  transaction_status?: string;
+  total_tiket?: number;
+}
+
+export interface SyncOrderPaymentResult {
+  message: string;
+  data?: SyncOrderPaymentData;
+}
+
+/**
+ * Teks kursi untuk ditampilkan di e-ticket, mis. "Baris A · No. A12".
+ * Mengembalikan null jika tiket belum/tidak memiliki kursi.
+ */
+export function formatTicketSeat(ticket: TicketSeatInfo): string | null {
+  const nomor = ticket.nomor_kursi?.trim();
+  if (nomor) {
+    const baris = ticket.baris_kursi?.trim();
+    return baris ? `Baris ${baris} · No. ${nomor}` : `No. ${nomor}`;
+  }
+  if (ticket.tipe_area?.toLowerCase() === "standing") {
+    return "Area Standing (bebas)";
+  }
+  return null;
 }
 
 export class OrderApiError extends Error {
@@ -246,6 +284,33 @@ export const orderService = {
     }
 
     return data as PayOrderResponse;
+  },
+
+  /**
+   * Meminta backend mengecek status transaksi langsung ke Midtrans (Core API)
+   * agar order tetap tersinkron walau webhook tidak bisa menjangkau localhost.
+   */
+  async syncPayment(orderId: number | string): Promise<SyncOrderPaymentResult> {
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/orders/${orderId}/sync-payment`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+      }
+    );
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new OrderApiError(
+        data.message || "Gagal memeriksa status pembayaran",
+        res.status
+      );
+    }
+
+    return data as SyncOrderPaymentResult;
   },
 
   async getMyOrderTickets(orderId: number | string): Promise<CustomerTicket[]> {

@@ -26,6 +26,14 @@ interface SeatFormState {
   baris: string;
 }
 
+interface BulkSeatFormState {
+  rowsInput: string;
+  startNumber: string;
+  endNumber: string;
+  prefix: string;
+  separator: string;
+}
+
 const EMPTY_AREA_FORM: AreaFormState = {
   nama_area: "",
   tipe: "seating",
@@ -36,6 +44,31 @@ const EMPTY_SEAT_FORM: SeatFormState = {
   nomor_kursi: "",
   baris: "",
 };
+
+const DEFAULT_BULK_SEAT_FORM: BulkSeatFormState = {
+  rowsInput: "A, B, C, D, E",
+  startNumber: "1",
+  endNumber: "10",
+  prefix: "",
+  separator: "",
+};
+
+function parseBulkRows(raw: string): string[] {
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const row of parts) {
+    const key = row.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(row);
+    }
+  }
+  return unique;
+}
 
 export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
   const [venue, setVenue] = useState<Venue | null>(null);
@@ -70,6 +103,13 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
   const [seatForm, setSeatForm] = useState<SeatFormState>(EMPTY_SEAT_FORM);
   const [submittingSeat, setSubmittingSeat] = useState(false);
   const [deletingSeatId, setDeletingSeatId] = useState<number | null>(null);
+
+  // Bulk seat modal states
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkForm, setBulkForm] = useState<BulkSeatFormState>(
+    DEFAULT_BULK_SEAT_FORM
+  );
+  const [submittingBulk, setSubmittingBulk] = useState(false);
 
   const loadSeats = useCallback(async (areaId: number, page = 1) => {
     try {
@@ -322,6 +362,98 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
     }
   };
 
+  const openBulkSeatModal = () => {
+    if (!selectedArea || selectedArea.tipe !== "seating") return;
+    setBulkForm(DEFAULT_BULK_SEAT_FORM);
+    setError(null);
+    setSuccess(null);
+    setIsBulkModalOpen(true);
+  };
+
+  const parsedBulkRows = parseBulkRows(bulkForm.rowsInput);
+  const parsedBulkStart = Number.parseInt(bulkForm.startNumber, 10) || 0;
+  const parsedBulkEnd = Number.parseInt(bulkForm.endNumber, 10) || 0;
+  const bulkPerRow =
+    parsedBulkStart >= 1 && parsedBulkEnd >= parsedBulkStart
+      ? parsedBulkEnd - parsedBulkStart + 1
+      : 0;
+  const bulkTotalCandidates =
+    bulkPerRow * (parsedBulkRows.length > 0 ? parsedBulkRows.length : 1);
+
+  const buildBulkSeatPreview = (): string[] => {
+    if (bulkTotalCandidates <= 0) return [];
+    const prefix = bulkForm.prefix.trim();
+    const sep = bulkForm.separator;
+    const rows = parsedBulkRows;
+    if (rows.length === 0) {
+      const sample: string[] = [];
+      for (let n = parsedBulkStart; n <= parsedBulkEnd && sample.length < 4; n++) {
+        sample.push(`${prefix}${n}`);
+      }
+      if (parsedBulkEnd - parsedBulkStart + 1 > 4) {
+        sample.push("...");
+        sample.push(`${prefix}${parsedBulkEnd}`);
+      }
+      return sample;
+    }
+    const first = `${prefix}${rows[0]}${sep}${parsedBulkStart}`;
+    const last = `${prefix}${rows[rows.length - 1]}${sep}${parsedBulkEnd}`;
+    if (bulkTotalCandidates === 1) return [first];
+    if (bulkTotalCandidates === 2) return [first, last];
+    const second =
+      parsedBulkEnd > parsedBulkStart
+        ? `${prefix}${rows[0]}${sep}${parsedBulkStart + 1}`
+        : `${prefix}${rows[1]}${sep}${parsedBulkStart}`;
+    return bulkTotalCandidates <= 3
+      ? [first, second, last]
+      : [first, second, "...", last];
+  };
+
+  const handleBulkSeatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedArea) return;
+
+    setError(null);
+    setSuccess(null);
+
+    if (parsedBulkStart < 1) {
+      setError("Start number must be at least 1.");
+      return;
+    }
+    if (parsedBulkEnd < parsedBulkStart) {
+      setError("End number must be greater than or equal to start number.");
+      return;
+    }
+    if (bulkTotalCandidates > 500) {
+      setError("Maximum 500 seats can be generated in a single batch.");
+      return;
+    }
+
+    try {
+      setSubmittingBulk(true);
+      const res = await venueService.createBulkSeats(selectedArea.id, {
+        rows: parsedBulkRows,
+        start_number: parsedBulkStart,
+        end_number: parsedBulkEnd,
+        prefix: bulkForm.prefix.trim(),
+        separator: bulkForm.separator,
+      });
+      const extraSkip =
+        res.data.skipped_count > 0
+          ? ` (${res.data.skipped_count} existing duplicates skipped)`
+          : "";
+      setSuccess(`${res.message}${extraSkip}`);
+      setIsBulkModalOpen(false);
+      await loadSeats(selectedArea.id, 1);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to bulk create seats"
+      );
+    } finally {
+      setSubmittingBulk(false);
+    }
+  };
+
   const handleDeleteSeat = async (seat: VenueSeat) => {
     if (!selectedArea) return;
     if (!window.confirm(`Delete seat "${seat.nomor_kursi}"?`)) {
@@ -516,13 +648,24 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                     , capacity: {selectedArea.kapasitas})
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openCreateSeatModal}
-                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  Add Seat
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedArea.tipe === "seating" && (
+                    <button
+                      type="button"
+                      onClick={openBulkSeatModal}
+                      className="inline-flex items-center justify-center px-3.5 py-2 rounded-md border border-[#1D63E8] text-[#1D63E8] hover:bg-blue-50 text-xs font-semibold transition cursor-pointer"
+                    >
+                      Bulk Add Seats
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openCreateSeatModal}
+                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
+                  >
+                    Add Seat
+                  </button>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -885,6 +1028,163 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                   className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium cursor-pointer disabled:opacity-50"
                 >
                   {submittingSeat ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Add Seats Modal */}
+      {isBulkModalOpen && selectedArea && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Bulk Add Seats — {selectedArea.nama_area}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Current seats: {seatPagination.total} / Capacity:{" "}
+                  {selectedArea.kapasitas.toLocaleString("en-US")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBulkModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleBulkSeatSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Rows (Comma-separated, optional)
+                </label>
+                <input
+                  type="text"
+                  value={bulkForm.rowsInput}
+                  onChange={(e) =>
+                    setBulkForm({ ...bulkForm, rowsInput: e.target.value })
+                  }
+                  placeholder="e.g. A, B, C, D, E"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Leave empty for numbered-only seats without row labels.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Start Number <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={bulkForm.startNumber}
+                    onChange={(e) =>
+                      setBulkForm({ ...bulkForm, startNumber: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    End Number <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={bulkForm.endNumber}
+                    onChange={(e) =>
+                      setBulkForm({ ...bulkForm, endNumber: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Prefix (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={bulkForm.prefix}
+                    onChange={(e) =>
+                      setBulkForm({ ...bulkForm, prefix: e.target.value })
+                    }
+                    placeholder="e.g. VIP-"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Row Separator (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={bulkForm.separator}
+                    onChange={(e) =>
+                      setBulkForm({ ...bulkForm, separator: e.target.value })
+                    }
+                    placeholder="e.g. -"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">
+                    Preview ({bulkTotalCandidates} seats)
+                  </span>
+                  {bulkTotalCandidates > 500 && (
+                    <span className="text-[11px] font-semibold text-rose-600">
+                      Max 500 per batch
+                    </span>
+                  )}
+                </div>
+                <p className="font-mono text-[11.5px] text-slate-600">
+                  {bulkTotalCandidates > 0
+                    ? buildBulkSeatPreview().join(", ")
+                    : "Enter a valid start and end number range."}
+                </p>
+                {selectedArea.kapasitas > 0 &&
+                  seatPagination.total + bulkTotalCandidates >
+                    selectedArea.kapasitas && (
+                    <p className="text-[11px] text-amber-700">
+                      Note: Total exceeds area capacity ({selectedArea.kapasitas}) unless some numbers already exist and get skipped.
+                    </p>
+                  )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBulkModalOpen(false)}
+                  className="px-4 py-2 rounded-md border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    submittingBulk ||
+                    bulkTotalCandidates <= 0 ||
+                    bulkTotalCandidates > 500
+                  }
+                  className="px-4 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-sm font-medium cursor-pointer disabled:opacity-50"
+                >
+                  {submittingBulk
+                    ? "Generating..."
+                    : `Generate ${bulkTotalCandidates} Seats`}
                 </button>
               </div>
             </form>

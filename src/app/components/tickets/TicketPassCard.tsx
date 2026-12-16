@@ -3,9 +3,10 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import TicketQRCode from "./TicketQRCode";
+import { TicketSeatInfo, formatTicketSeat } from "@/lib/order";
 import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
 
-export interface TicketPassItem {
+export interface TicketPassItem extends TicketSeatInfo {
   id: number;
   order_id?: number;
   kode_order?: string;
@@ -80,6 +81,7 @@ export default function TicketPassCard({
   const [copiedToken, setCopiedToken] = useState(false);
   const statusInfo = getTicketStatusConfig(ticket.status);
   const categoryLabel = formatCustomerTicketLabel(ticket.nama_tiket);
+  const seatLabel = formatTicketSeat(ticket);
 
   const handleCopyToken = async () => {
     if (!ticket.qr_token || typeof navigator === "undefined" || !navigator.clipboard) {
@@ -126,11 +128,18 @@ export default function TicketPassCard({
           </div>
         </div>
 
-        <span
-          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusInfo.badgeClass}`}
-        >
-          {statusInfo.label}
-        </span>
+        <div className="flex items-center gap-2">
+          {ticket.nomor_kursi && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#1D63E8]/10 text-[#1D63E8] border border-[#1D63E8]/20">
+              Kursi {ticket.nomor_kursi}
+            </span>
+          )}
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${statusInfo.badgeClass}`}
+          >
+            {statusInfo.label}
+          </span>
+        </div>
       </div>
 
       {/* Body */}
@@ -153,6 +162,14 @@ export default function TicketPassCard({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {seatLabel && (
+              <div>
+                <p className="text-[11px] text-slate-400 font-medium">
+                  Nomor Kursi
+                </p>
+                <p className="font-bold text-[#1D63E8] mt-0.5">{seatLabel}</p>
+              </div>
+            )}
             {ticket.tanggal_mulai && (
               <div>
                 <p className="text-[11px] text-slate-400 font-medium">

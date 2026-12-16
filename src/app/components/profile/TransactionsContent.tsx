@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Order, orderService } from "@/lib/order";
+import { Order, formatTicketSeat, orderService } from "@/lib/order";
 import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
 import TicketQRCode from "@/app/components/tickets/TicketQRCode";
 
@@ -371,6 +371,7 @@ export default function TransactionsContent() {
                     <div className="space-y-2.5">
                       {selectedOrder.tickets.map((tk) => {
                         const isUnused = tk.status.toLowerCase() === "valid";
+                        const seatLabel = formatTicketSeat(tk);
                         return (
                           <div
                             key={tk.id}
@@ -380,6 +381,11 @@ export default function TransactionsContent() {
                               <p className="font-bold text-slate-900">
                                 {formatCustomerTicketLabel(tk.nama_tiket)}
                               </p>
+                              {seatLabel && (
+                                <p className="text-xs font-semibold text-[#1D63E8]">
+                                  {seatLabel}
+                                </p>
+                              )}
                               <p className="font-mono text-[11px] text-slate-500">
                                 {tk.kode_tiket}
                               </p>
