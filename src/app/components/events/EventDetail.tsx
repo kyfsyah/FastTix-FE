@@ -2,10 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Navbar from "@/app/components/common/Navbar";
 import Footer from "@/app/components/common/Footer";
 import TicketCategoryList, { TicketCategory } from "./TicketCategoryList";
 import VenueMap from "./VenueMap";
+import CheckoutModal from "./CheckoutModal";
+import { authService, User } from "@/lib/auth";
 import { eventService, BackendEvent } from "@/lib/event";
 import {
   EventTicket,
@@ -28,6 +31,7 @@ function formatEventTime(iso?: string): string {
 }
 
 export default function EventDetail({ eventId }: EventDetailProps) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"deskripsi" | "syarat">(
     "deskripsi"
   );
@@ -35,18 +39,50 @@ export default function EventDetail({ eventId }: EventDetailProps) {
   const [eventTickets, setEventTickets] = useState<EventTicket[]>([]);
   const [loadingEvent, setLoadingEvent] = useState(true);
   const [loadingTickets, setLoadingTickets] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [restoredQuantities, setRestoredQuantities] = useState<{
+    [key: number]: number;
+  }>({});
+  const [ticketListKey, setTicketListKey] = useState(0);
+  const [checkoutItems, setCheckoutItems] = useState<
+    Array<{ ticket: TicketCategory; quantity: number }> | null
+  >(null);
 
   useEffect(() => {
     let isMounted = true;
 
     const fetchDetail = async () => {
       // Wait a microtask so cache hydration does not synchronously trigger setState in useEffect
-      const [cachedEvent, cachedTickets] = await Promise.all([
-        Promise.resolve(eventService.getCachedById(eventId)),
-        Promise.resolve(eventTicketService.getCachedByEventId(eventId)),
-      ]);
+      const [cachedEvent, cachedTickets, loggedIn, cachedUser] =
+        await Promise.all([
+          Promise.resolve(eventService.getCachedById(eventId)),
+          Promise.resolve(eventTicketService.getCachedByEventId(eventId)),
+          Promise.resolve(authService.isAuthenticated()),
+          Promise.resolve(authService.getUser()),
+        ]);
 
       if (!isMounted) return;
+
+      setIsAuthenticated(loggedIn);
+      setCurrentUser(cachedUser);
+
+      if (loggedIn && typeof window !== "undefined") {
+        try {
+          const storageKey = `fasttix_pending_checkout_${eventId}`;
+          const rawSaved = sessionStorage.getItem(storageKey);
+          if (rawSaved) {
+            const parsed = JSON.parse(rawSaved) as { [key: number]: number };
+            if (parsed && typeof parsed === "object") {
+              setRestoredQuantities(parsed);
+              setTicketListKey((k) => k + 1);
+            }
+            sessionStorage.removeItem(storageKey);
+          }
+        } catch {
+          // Ignore invalid saved ticket selection
+        }
+      }
 
       if (cachedEvent) {
         setBackendEvent(cachedEvent);
@@ -62,6 +98,17 @@ export default function EventDetail({ eventId }: EventDetailProps) {
       } else {
         setEventTickets([]);
         setLoadingTickets(true);
+      }
+
+      if (loggedIn) {
+        authService
+          .getProfile()
+          .then((res) => {
+            if (isMounted && res?.user) {
+              setCurrentUser(res.user);
+            }
+          })
+          .catch(() => {});
       }
 
       const eventPromise = (async () => {
@@ -129,6 +176,55 @@ export default function EventDetail({ eventId }: EventDetailProps) {
       eventTickets[0].harga
     );
   }, [eventTickets]);
+
+  const handleRequireLogin = (quantities: { [key: number]: number }) => {
+    if (typeof window !== "undefined") {
+      const hasAny = Object.values(quantities).some((qty) => qty > 0);
+      if (hasAny) {
+        try {
+          sessionStorage.setItem(
+            `fasttix_pending_checkout_${eventId}`,
+            JSON.stringify(quantities)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    }
+    const redirectTarget = `/events/${eventId}`;
+    router.push(
+      `/login?redirect=${encodeURIComponent(
+        redirectTarget
+      )}&reason=auth_required`
+    );
+  };
+
+  const handleCheckout = (quantities: { [key: number]: number }) => {
+    if (!authService.isAuthenticated()) {
+      handleRequireLogin(quantities);
+      return;
+    }
+
+    const items = mappedTickets
+      .map((ticket) => ({
+        ticket,
+        quantity: quantities[ticket.id] || 0,
+      }))
+      .filter((item) => item.quantity > 0);
+
+    if (items.length === 0) return;
+    setCheckoutItems(items);
+  };
+
+  const handleOrderCreated = async () => {
+    eventTicketService.clearCache(eventId);
+    setRestoredQuantities({});
+    setTicketListKey((k) => k + 1);
+    const updatedTickets = await eventTicketService.getByEventId(eventId, {
+      forceRefresh: true,
+    });
+    setEventTickets(updatedTickets);
+  };
 
   if (loadingEvent) {
     return (
@@ -396,10 +492,15 @@ export default function EventDetail({ eventId }: EventDetailProps) {
             {/* Ticket Category Selection Box */}
             <div id="pilihan-tiket" className="pt-4">
               <TicketCategoryList
+                key={ticketListKey}
                 categories={mappedTickets}
                 loading={loadingTickets}
                 salesOpen={Boolean(backendEvent.penjualan_dibuka)}
                 eventName={title}
+                isAuthenticated={isAuthenticated}
+                initialQuantities={restoredQuantities}
+                onRequireLogin={handleRequireLogin}
+                onCheckout={handleCheckout}
               />
             </div>
           </div>
@@ -609,6 +710,16 @@ export default function EventDetail({ eventId }: EventDetailProps) {
       </main>
 
       <Footer />
+
+      {checkoutItems && (
+        <CheckoutModal
+          eventName={title}
+          user={currentUser}
+          selectedItems={checkoutItems}
+          onClose={() => setCheckoutItems(null)}
+          onOrderCreated={handleOrderCreated}
+        />
+      )}
     </div>
   );
 }
