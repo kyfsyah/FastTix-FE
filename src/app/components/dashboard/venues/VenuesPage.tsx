@@ -294,7 +294,7 @@ export default function VenuesPage() {
                         href={`/dashboard/venues/${venue.id}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EEF4FF] text-[#1D63E8] hover:bg-blue-100 text-xs font-semibold transition"
                       >
-                        Manage Areas
+                        Manage Areas &amp; Seats
                       </Link>
                     </td>
                     <td className="py-3 px-4 text-center">

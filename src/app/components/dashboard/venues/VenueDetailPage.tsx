@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   SeatPaginationMeta,
@@ -52,6 +52,10 @@ const DEFAULT_BULK_SEAT_FORM: BulkSeatFormState = {
   prefix: "",
   separator: "",
 };
+
+function isSeatingArea(area?: VenueArea | null): boolean {
+  return (area?.tipe || "").trim().toLowerCase() === "seating";
+}
 
 function parseBulkRows(raw: string): string[] {
   const parts = raw
@@ -106,10 +110,12 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
 
   // Bulk seat modal states
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkAreaId, setBulkAreaId] = useState<number | null>(null);
   const [bulkForm, setBulkForm] = useState<BulkSeatFormState>(
     DEFAULT_BULK_SEAT_FORM
   );
   const [submittingBulk, setSubmittingBulk] = useState(false);
+  const seatsPanelRef = useRef<HTMLElement | null>(null);
 
   const loadSeats = useCallback(async (areaId: number, page = 1) => {
     try {
@@ -362,8 +368,24 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
     }
   };
 
-  const openBulkSeatModal = () => {
-    if (!selectedArea || selectedArea.tipe !== "seating") return;
+  const seatingAreas = areas.filter(isSeatingArea);
+  const bulkTargetArea =
+    seatingAreas.find((a) => a.id === bulkAreaId) ||
+    (isSeatingArea(selectedArea) ? selectedArea : seatingAreas[0]) ||
+    null;
+
+  const openBulkSeatModal = (targetArea?: VenueArea) => {
+    const chosen =
+      (targetArea && isSeatingArea(targetArea) ? targetArea : null) ||
+      (isSeatingArea(selectedArea) ? selectedArea : null) ||
+      seatingAreas[0] ||
+      null;
+    if (!chosen) {
+      setError("No seating area found in this venue. Add a seating area first.");
+      return;
+    }
+    setSelectedArea(chosen);
+    setBulkAreaId(chosen.id);
     setBulkForm(DEFAULT_BULK_SEAT_FORM);
     setError(null);
     setSuccess(null);
@@ -411,7 +433,7 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
 
   const handleBulkSeatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedArea) return;
+    if (!bulkTargetArea) return;
 
     setError(null);
     setSuccess(null);
@@ -431,7 +453,7 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
 
     try {
       setSubmittingBulk(true);
-      const res = await venueService.createBulkSeats(selectedArea.id, {
+      const res = await venueService.createBulkSeats(bulkTargetArea.id, {
         rows: parsedBulkRows,
         start_number: parsedBulkStart,
         end_number: parsedBulkEnd,
@@ -442,9 +464,10 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
         res.data.skipped_count > 0
           ? ` (${res.data.skipped_count} existing duplicates skipped)`
           : "";
-      setSuccess(`${res.message}${extraSkip}`);
+      setSelectedArea(bulkTargetArea);
+      setSuccess(`[${bulkTargetArea.nama_area}] ${res.message}${extraSkip}`);
       setIsBulkModalOpen(false);
-      await loadSeats(selectedArea.id, 1);
+      await loadSeats(bulkTargetArea.id, 1);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to bulk create seats"
@@ -538,13 +561,24 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                   area to manage its seats.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={openCreateAreaModal}
-                className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
-              >
-                Add Area
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {seatingAreas.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openBulkSeatModal()}
+                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-md border border-[#1D63E8] text-[#1D63E8] hover:bg-blue-50 text-xs font-semibold transition cursor-pointer"
+                  >
+                    Bulk Add Seats
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={openCreateAreaModal}
+                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  Add Area
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -590,7 +624,7 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                           <td className="py-3 px-4">
                             <span
                               className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize ${
-                                area.tipe === "seating"
+                                isSeatingArea(area)
                                   ? "bg-blue-50 text-blue-700 border-blue-200"
                                   : "bg-amber-50 text-amber-700 border-amber-200"
                               }`}
@@ -602,17 +636,34 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                             {area.kapasitas.toLocaleString("en-US")}
                           </td>
                           <td className="py-3 px-4">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedArea(area)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
-                                isSelected
-                                  ? "bg-[#1D63E8] text-white"
-                                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                              }`}
-                            >
-                              {isSelected ? "Selected" : "Manage Seats"}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedArea(area);
+                                  seatsPanelRef.current?.scrollIntoView({
+                                    behavior: "smooth",
+                                    block: "start",
+                                  });
+                                }}
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                                  isSelected
+                                    ? "bg-[#1D63E8] text-white"
+                                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                }`}
+                              >
+                                {isSelected ? "Selected" : "Manage Seats"}
+                              </button>
+                              {isSeatingArea(area) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openBulkSeatModal(area)}
+                                  className="px-2.5 py-1 rounded-md border border-[#1D63E8]/40 text-[#1D63E8] hover:bg-blue-50 text-xs font-semibold transition cursor-pointer"
+                                >
+                                  + Bulk Seats
+                                </button>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-center">
                             <TableActionMenu
@@ -634,7 +685,10 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
 
           {/* Venue Seats Panel for Selected Area */}
           {selectedArea && (
-            <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <section
+              ref={seatsPanelRef}
+              className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden"
+            >
               <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
@@ -649,10 +703,10 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {selectedArea.tipe === "seating" && (
+                  {isSeatingArea(selectedArea) && (
                     <button
                       type="button"
-                      onClick={openBulkSeatModal}
+                      onClick={() => openBulkSeatModal(selectedArea)}
                       className="inline-flex items-center justify-center px-3.5 py-2 rounded-md border border-[#1D63E8] text-[#1D63E8] hover:bg-blue-50 text-xs font-semibold transition cursor-pointer"
                     >
                       Bulk Add Seats
@@ -1036,17 +1090,19 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
       )}
 
       {/* Bulk Add Seats Modal */}
-      {isBulkModalOpen && selectedArea && (
+      {isBulkModalOpen && bulkTargetArea && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Bulk Add Seats — {selectedArea.nama_area}
+                  Bulk Add Seats — {bulkTargetArea.nama_area}
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Current seats: {seatPagination.total} / Capacity:{" "}
-                  {selectedArea.kapasitas.toLocaleString("en-US")}
+                  Capacity: {bulkTargetArea.kapasitas.toLocaleString("en-US")}
+                  {selectedArea?.id === bulkTargetArea.id
+                    ? ` · Existing seats shown: ${seatPagination.total}`
+                    : ""}
                 </p>
               </div>
               <button
@@ -1058,6 +1114,32 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
               </button>
             </div>
             <form onSubmit={handleBulkSeatSubmit} className="p-5 space-y-4">
+              {seatingAreas.length > 1 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Target Seating Area <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={bulkTargetArea.id}
+                    onChange={(e) => {
+                      const nextId = Number(e.target.value);
+                      setBulkAreaId(nextId);
+                      const nextArea = seatingAreas.find((a) => a.id === nextId);
+                      if (nextArea) {
+                        setSelectedArea(nextArea);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
+                  >
+                    {seatingAreas.map((area) => (
+                      <option key={area.id} value={area.id}>
+                        {area.nama_area} (cap: {area.kapasitas.toLocaleString("en-US")})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Rows (Comma-separated, optional)
@@ -1156,11 +1238,12 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                     ? buildBulkSeatPreview().join(", ")
                     : "Enter a valid start and end number range."}
                 </p>
-                {selectedArea.kapasitas > 0 &&
+                {bulkTargetArea.kapasitas > 0 &&
+                  selectedArea?.id === bulkTargetArea.id &&
                   seatPagination.total + bulkTotalCandidates >
-                    selectedArea.kapasitas && (
+                    bulkTargetArea.kapasitas && (
                     <p className="text-[11px] text-amber-700">
-                      Note: Total exceeds area capacity ({selectedArea.kapasitas}) unless some numbers already exist and get skipped.
+                      Note: Total exceeds area capacity ({bulkTargetArea.kapasitas}) unless some numbers already exist and get skipped.
                     </p>
                   )}
               </div>
