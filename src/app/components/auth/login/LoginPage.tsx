@@ -1,16 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Plus_Jakarta_Sans } from "next/font/google";
-import { authService } from "@/lib/auth";
+import { authService, getSafeRedirectPath } from "@/lib/auth";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
 });
 
-export default function LoginPage() {
+function LoginPageContent() {
+  const searchParams = useSearchParams();
+  const safeRedirect = getSafeRedirectPath(searchParams.get("redirect"));
+  const reason = searchParams.get("reason");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -54,7 +58,7 @@ export default function LoginPage() {
       setSuccessMessage(res.message || "Login successful!");
       const destination = authService.isAdminOrOrganizer(res.user)
         ? "/dashboard"
-        : "/";
+        : safeRedirect || "/";
       setTimeout(() => {
         setEmail("");
         setPassword("");
@@ -150,6 +154,31 @@ export default function LoginPage() {
           </div>
 
           {/* Alerts */}
+          {(reason === "auth_required" || safeRedirect) &&
+            !error &&
+            !successMessage && (
+              <div className="mt-4 p-3 rounded-lg bg-[#EEF4FF] border border-blue-200 text-[#152D9C] text-[13px] flex items-start gap-2">
+                <svg
+                  className="w-4 h-4 mt-0.5 shrink-0 text-[#1D63E8]"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M7 11V7a5 5 0 0110 0v4"
+                  />
+                </svg>
+                <span>
+                  Please sign in or create an account first to continue
+                  purchasing tickets.
+                </span>
+              </div>
+            )}
+
           {error && (
             <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[13px] flex items-start gap-2">
               <svg
@@ -349,7 +378,13 @@ export default function LoginPage() {
             <p className="text-[13px] text-[#64748B]">
               Don&apos;t have an account?{" "}
               <Link
-                href="/register"
+                href={
+                  safeRedirect
+                    ? `/register?redirect=${encodeURIComponent(safeRedirect)}${
+                        reason ? `&reason=${encodeURIComponent(reason)}` : ""
+                      }`
+                    : "/register"
+                }
                 className="font-medium text-[#1D35B8] hover:underline transition-colors"
               >
                 Sign Up
@@ -359,5 +394,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full bg-white flex items-center justify-center text-sm text-slate-400">
+          Loading...
+        </div>
+      }
+    >
+      <LoginPageContent />
+    </Suspense>
   );
 }
