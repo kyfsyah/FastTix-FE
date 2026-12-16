@@ -2,10 +2,6 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 
 const SECTION_META: Record<string, { title: string; description: string }> = {
-  profile: {
-    title: "My Profile",
-    description: "Update your account profile information.",
-  },
   support: {
     title: "Support",
     description: "FastTix help center and technical support.",
