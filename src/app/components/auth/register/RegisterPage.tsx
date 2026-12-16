@@ -1,18 +1,26 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus_Jakarta_Sans } from "next/font/google";
-import { authService } from "@/lib/auth";
+import { authService, getSafeRedirectPath } from "@/lib/auth";
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
 });
 
-export default function RegisterPage() {
+function RegisterPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const safeRedirect = getSafeRedirectPath(searchParams.get("redirect"));
+  const reason = searchParams.get("reason");
+  const loginHref = safeRedirect
+    ? `/login?redirect=${encodeURIComponent(safeRedirect)}${
+        reason ? `&reason=${encodeURIComponent(reason)}` : ""
+      }`
+    : "/login";
   const [formData, setFormData] = useState({
     nama: "",
     email: "",
@@ -63,7 +71,7 @@ export default function RegisterPage() {
         res.message || "Registration successful! Redirecting to sign in..."
       );
       setTimeout(() => {
-        router.push("/login");
+        router.push(loginHref);
       }, 1200);
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -394,7 +402,7 @@ export default function RegisterPage() {
             <p className="text-[13px] text-[#64748B]">
               Already have an account?{" "}
               <Link
-                href="/login"
+                href={loginHref}
                 className="font-medium text-[#1D35B8] hover:underline transition-colors"
               >
                 Sign In
@@ -404,5 +412,19 @@ export default function RegisterPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full bg-white flex items-center justify-center text-sm text-slate-400">
+          Loading...
+        </div>
+      }
+    >
+      <RegisterPageContent />
+    </Suspense>
   );
 }
