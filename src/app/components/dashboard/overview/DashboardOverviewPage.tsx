@@ -301,6 +301,10 @@ export default function DashboardOverviewPage() {
     const organizerUsersCount = users.filter(
       (u) => (u.role || "").trim().toLowerCase() === "organizer"
     ).length;
+    const customerUsersCount = users.filter((u) => {
+      const role = (u.role || "").trim().toLowerCase();
+      return role !== "organizer" && role !== "admin" && role !== "superadmin";
+    }).length;
 
     return {
       totalSold,
@@ -312,6 +316,7 @@ export default function DashboardOverviewPage() {
       openSalesCount,
       activeEventCount,
       organizerUsersCount,
+      customerUsersCount,
     };
   }, [events, ticketSummaries, users]);
 
@@ -408,6 +413,43 @@ export default function DashboardOverviewPage() {
     };
 
     if (isAdmin) {
+      const organizerShare =
+        users.length > 0
+          ? Math.round((metrics.organizerUsersCount / users.length) * 100)
+          : 0;
+
+      const organizersCard: KpiCardItem = {
+        id: "organizers",
+        label: "Total Organizers",
+        value:
+          loadingUsers && users.length === 0
+            ? "..."
+            : metrics.organizerUsersCount.toLocaleString("en-US"),
+        badgeText:
+          users.length > 0 ? `${organizerShare}% of users` : "Organizer accounts",
+        badgeTone: "emerald",
+        hint: "Total registered event organizer accounts.",
+        icon: (
+          <svg
+            className="w-[18px] h-[18px]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 21h18" />
+            <path d="M5 21V7l8-4v18" />
+            <path d="M19 21V11l-6-4" />
+            <path d="M9 9h.01" />
+            <path d="M9 13h.01" />
+            <path d="M9 17h.01" />
+          </svg>
+        ),
+      };
+
       const usersCard: KpiCardItem = {
         id: "users",
         label: "Registered Users",
@@ -415,7 +457,7 @@ export default function DashboardOverviewPage() {
           loadingUsers && users.length === 0
             ? "..."
             : users.length.toLocaleString("en-US"),
-        badgeText: `${metrics.organizerUsersCount} organizers`,
+        badgeText: `${metrics.customerUsersCount} customers`,
         badgeTone: "blue",
         hint: "Includes admins, superadmins, organizers, and customer accounts.",
         icon: (
@@ -437,7 +479,7 @@ export default function DashboardOverviewPage() {
         ),
       };
 
-      return [revenueCard, ticketsSoldCard, eventsCard, usersCard];
+      return [organizersCard, ticketsSoldCard, eventsCard, usersCard];
     }
 
     const remainingCard: KpiCardItem = {
