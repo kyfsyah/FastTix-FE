@@ -1,17 +1,21 @@
 import { authService } from "./auth";
+import {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_UPLOAD_SIZE_BYTES,
+  validatePhotoFile,
+} from "./photoValidation";
+
+export {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_UPLOAD_SIZE_BYTES,
+  validatePhotoFile,
+};
 
 export type UploadPhotoTarget =
   | "event-photo"
   | "organizer-photo"
   | "band-photo"
   | "singer-photo";
-
-export const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-export const ALLOWED_UPLOAD_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
 
 export interface UploadPhotoResponse {
   message: string;
@@ -22,26 +26,6 @@ export interface UploadPhotoResponse {
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081/api";
-
-export function validatePhotoFile(file: File): string | null {
-  if (file.size <= 0) {
-    return "Image file cannot be empty.";
-  }
-
-  if (
-    !ALLOWED_UPLOAD_MIME_TYPES.includes(
-      file.type as (typeof ALLOWED_UPLOAD_MIME_TYPES)[number]
-    )
-  ) {
-    return "Invalid image format. Please upload a JPG, PNG, or WebP file.";
-  }
-
-  if (file.size > MAX_UPLOAD_SIZE_BYTES) {
-    return "Image file must be 5 MB or smaller.";
-  }
-
-  return null;
-}
 
 export const uploadService = {
   async uploadPhoto(
