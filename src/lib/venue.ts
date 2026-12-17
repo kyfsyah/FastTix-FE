@@ -1,4 +1,5 @@
 import { authService } from "./auth";
+import { validatePhotoFile } from "./photoValidation";
 
 export interface VenueSeat {
   id: number;
@@ -34,6 +35,7 @@ export interface Venue {
   negara?: string | null;
   deskripsi?: string | null;
   foto?: string | null;
+  layout_image_url?: string | null;
   kapasitas_total: number;
   created_at?: string;
   updated_at?: string;
@@ -48,6 +50,7 @@ export interface VenuePayload {
   negara?: string | null;
   deskripsi?: string | null;
   foto?: string | null;
+  layout_image_url?: string | null;
   kapasitas_total: number;
 }
 
@@ -241,6 +244,48 @@ export const venueService = {
       throw new Error(data.message || "Failed to delete venue");
     }
     return data;
+  },
+
+  async uploadLayout(
+    venueId: number | string,
+    file: File
+  ): Promise<{ message: string; data: Venue }> {
+    const validationError = validatePhotoFile(file);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/venues/${venueId}/layout`,
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.data) {
+      throw new Error(data.message || "Failed to upload venue layout");
+    }
+    return data as { message: string; data: Venue };
+  },
+
+  async deleteLayout(
+    venueId: number | string
+  ): Promise<{ message: string; data: Venue }> {
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/venues/${venueId}/layout`,
+      {
+        method: "DELETE",
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.data) {
+      throw new Error(data.message || "Failed to delete venue layout");
+    }
+    return data as { message: string; data: Venue };
   },
 
   async getAreas(
