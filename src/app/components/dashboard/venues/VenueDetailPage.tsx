@@ -10,6 +10,7 @@ import {
   venueService,
 } from "@/lib/venue";
 import TableActionMenu from "../common/TableActionMenu";
+import VenueLayoutPanel from "./VenueLayoutPanel";
 
 interface VenueDetailPageProps {
   venueId: number;
@@ -549,6 +550,21 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
         </div>
       ) : venue ? (
         <>
+          {/* Venue Layout / Denah */}
+          <VenueLayoutPanel
+            venue={venue}
+            onUpdated={(updatedVenue, msg) => {
+              setVenue((prev) =>
+                prev
+                  ? { ...prev, ...updatedVenue, areas: prev.areas }
+                  : updatedVenue
+              );
+              setError(null);
+              setSuccess(msg);
+            }}
+            onError={(msg) => setError(msg)}
+          />
+
           {/* Venue Areas Table */}
           <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
