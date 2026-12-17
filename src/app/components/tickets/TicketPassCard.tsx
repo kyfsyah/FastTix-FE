@@ -3,8 +3,9 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import TicketQRCode from "./TicketQRCode";
-import { TicketSeatInfo, formatTicketSeat } from "@/lib/order";
+import { OrderRefundSummary, TicketSeatInfo, formatTicketSeat } from "@/lib/order";
 import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
+import { getRefundChannelLabel, getRefundStatusMeta } from "@/lib/refund";
 
 export interface TicketPassItem extends TicketSeatInfo {
   id: number;
@@ -17,9 +18,11 @@ export interface TicketPassItem extends TicketSeatInfo {
   used_at?: string | null;
   nama_tiket: string;
   nama_konser?: string;
+  event_status?: string;
   tanggal_mulai?: string | null;
   nama_venue?: string;
   kota_venue?: string;
+  refund?: OrderRefundSummary | null;
 }
 
 interface TicketPassCardProps {
@@ -80,8 +83,15 @@ export default function TicketPassCard({
 }: TicketPassCardProps) {
   const [copiedToken, setCopiedToken] = useState(false);
   const statusInfo = getTicketStatusConfig(ticket.status);
+  const isEventCancelled =
+    (ticket.event_status || "").trim().toLowerCase() === "cancelled";
+  const canShowQR =
+    statusInfo.isUnused && !isEventCancelled && Boolean(ticket.qr_token);
   const categoryLabel = formatCustomerTicketLabel(ticket.nama_tiket);
   const seatLabel = formatTicketSeat(ticket);
+  const refundMeta = ticket.refund
+    ? getRefundStatusMeta(ticket.refund.status)
+    : null;
 
   const handleCopyToken = async () => {
     if (!ticket.qr_token || typeof navigator === "undefined" || !navigator.clipboard) {
@@ -99,7 +109,7 @@ export default function TicketPassCard({
   return (
     <div
       className={`rounded-2xl border bg-white overflow-hidden transition ${
-        statusInfo.isUnused
+        canShowQR
           ? "border-[#D6E4FF] shadow-[0_6px_24px_rgba(29,99,232,0.06)]"
           : "border-slate-200 opacity-90"
       }`}
@@ -107,7 +117,7 @@ export default function TicketPassCard({
       {/* Header strip */}
       <div
         className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 border-b ${
-          statusInfo.isUnused
+          canShowQR
             ? "bg-[#F4F8FF] border-[#E1ECFF]"
             : "bg-slate-50 border-slate-100"
         }`}
@@ -212,11 +222,52 @@ export default function TicketPassCard({
             )}
           </div>
 
-          {statusInfo.isUnused && (
+          {canShowQR && (
             <div className="rounded-xl bg-[#EEF4FF] border border-blue-100 p-3 text-[11.5px] text-[#152D9C]">
               Tunjukkan QR Code ini kepada petugas saat check-in di lokasi konser.
               QR tetap tersimpan di halaman <strong>My Tickets</strong> selama
               belum dipakai.
+            </div>
+          )}
+
+          {(isEventCancelled || ticket.refund) && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-[11.5px] space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-rose-900">
+                  {isEventCancelled
+                    ? "Event Dibatalkan"
+                    : "Status Pengembalian Dana"}
+                </span>
+                {refundMeta && (
+                  <span
+                    className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${refundMeta.badgeClass}`}
+                  >
+                    {refundMeta.customerLabel}
+                  </span>
+                )}
+              </div>
+              {ticket.refund && (
+                <p className="text-rose-800">
+                  Refund{" "}
+                  <strong>
+                    Rp
+                    {ticket.refund.total_refund_amount.toLocaleString("id-ID")}
+                  </strong>{" "}
+                  via{" "}
+                  <strong>
+                    {getRefundChannelLabel(ticket.refund.refund_channel)}
+                  </strong>
+                  {ticket.refund.reason ? ` · ${ticket.refund.reason}` : ""}
+                </p>
+              )}
+              {(ticket.refund?.midtrans_refund_id ||
+                ticket.refund?.manual_reference) && (
+                <p className="font-mono text-[10.5px] text-emerald-800">
+                  Ref:{" "}
+                  {ticket.refund.midtrans_refund_id ||
+                    ticket.refund.manual_reference}
+                </p>
+              )}
             </div>
           )}
 
@@ -247,7 +298,7 @@ export default function TicketPassCard({
 
         {/* Right: QR Check-in area */}
         <div className="shrink-0 flex flex-col items-center justify-center sm:border-l sm:border-dashed sm:border-slate-200 sm:pl-5">
-          {statusInfo.isUnused ? (
+          {canShowQR ? (
             <>
               <TicketQRCode
                 value={ticket.qr_token}
