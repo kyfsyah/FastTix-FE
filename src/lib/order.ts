@@ -17,7 +17,24 @@ export interface OrderEventSummary {
   foto?: string | null;
   tanggal_mulai: string;
   tanggal_selesai?: string | null;
+  status?: string;
   nama_venue?: string;
+}
+
+export interface OrderRefundSummary {
+  id: number;
+  refund_type: string;
+  refund_channel: string;
+  refund_key: string;
+  midtrans_refund_id?: string | null;
+  ticket_amount: number;
+  admin_fee_amount: number;
+  total_refund_amount: number;
+  status: "pending" | "processing" | "succeeded" | "failed" | string;
+  reason?: string | null;
+  manual_reference?: string | null;
+  requested_at: string;
+  processed_at?: string | null;
 }
 
 export interface OrderVenueSummary {
@@ -66,11 +83,13 @@ export interface CustomerTicket extends TicketSeatInfo {
   used_at?: string | null;
   nama_tiket: string;
   nama_konser?: string;
+  event_status?: string;
   foto_konser?: string | null;
   tanggal_mulai?: string | null;
   tanggal_selesai?: string | null;
   nama_venue?: string;
   kota_venue?: string;
+  refund?: OrderRefundSummary | null;
 }
 
 export interface PayOrderData {
@@ -149,6 +168,7 @@ export interface Order {
   event?: OrderEventSummary | null;
   venue?: OrderVenueSummary | null;
   payment?: OrderPaymentSummary | null;
+  refund?: OrderRefundSummary | null;
   order_items?: OrderItem[];
   tickets?: OrderIssuedTicket[];
 }
