@@ -1,8 +1,13 @@
+import { validatePhotoFile } from "./photoValidation";
+
+export const PROFILE_UPDATED_EVENT = "fasttix:profile-updated";
+
 export interface User {
   id: number;
   nama: string;
   email: string;
   no_hp?: string;
+  avatar_url?: string | null;
   role_id: number;
   role?: string;
   created_at?: string;
@@ -70,6 +75,10 @@ export interface ResetPasswordPayload {
 
 export interface ResetPasswordResponse {
   message: string;
+}
+
+export interface UpdateProfilePayload {
+  nama: string;
 }
 
 export function isValidEmailFormat(email: string): boolean {
@@ -148,10 +157,7 @@ export const authService = {
       }
       if (data.user) {
         localStorage.setItem("user_profile", JSON.stringify(data.user));
-        cachedProfileResponse = {
-          data: { message: data.message || "OK", user: data.user },
-          timestamp: Date.now(),
-        };
+        cachedProfileResponse = null;
       }
     }
 
@@ -476,6 +482,115 @@ export const authService = {
     }
 
     return data as ResetPasswordResponse;
+  },
+
+  syncStoredUser(user: User, message = "OK"): void {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("user_profile", JSON.stringify(user));
+        localStorage.removeItem(`fasttix_avatar_${user.id}`);
+      } catch {
+        // Ignore storage errors
+      }
+      cachedProfileResponse = {
+        data: { message, user },
+        timestamp: Date.now(),
+      };
+      window.dispatchEvent(
+        new CustomEvent<User>(PROFILE_UPDATED_EVENT, { detail: user })
+      );
+    }
+  },
+
+  async parseProfileMutationResponse(
+    res: Response,
+    fallbackError: string
+  ): Promise<ProfileResponse> {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.user) {
+      if (res.status === 401) {
+        this.clearSession();
+      }
+      throw new Error(data.message || fallbackError);
+    }
+
+    const profileResp = data as ProfileResponse;
+    this.syncStoredUser(profileResp.user, profileResp.message);
+    return profileResp;
+  },
+
+  async updateProfileName(
+    payload: UpdateProfilePayload
+  ): Promise<ProfileResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const cleanName = payload.nama.trim();
+    if (!cleanName) {
+      throw new Error("Full name is required.");
+    }
+
+    const res = await this.authFetch(`${API_BASE_URL}/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ nama: cleanName }),
+    });
+
+    return this.parseProfileMutationResponse(
+      res,
+      "Failed to update profile name."
+    );
+  },
+
+  async uploadMyAvatar(file: File): Promise<ProfileResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const validationError = validatePhotoFile(file);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await this.authFetch(`${API_BASE_URL}/profile/avatar`, {
+      method: "POST",
+      body: formData,
+    });
+
+    return this.parseProfileMutationResponse(
+      res,
+      "Failed to upload profile photo."
+    );
+  },
+
+  async deleteMyAvatar(): Promise<ProfileResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const res = await this.authFetch(`${API_BASE_URL}/profile/avatar`, {
+      method: "DELETE",
+    });
+
+    return this.parseProfileMutationResponse(
+      res,
+      "Failed to remove profile photo."
+    );
   },
 
   getToken(): string | null {
