@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { authService, User } from "@/lib/auth";
 import { BackendEvent, eventService } from "@/lib/event";
-import { ALLOWED_UPLOAD_MIME_TYPES } from "@/lib/upload";
+import { ALLOWED_UPLOAD_MIME_TYPES, validatePhotoFile } from "@/lib/upload";
 
 function formatRoleLabel(role?: string): string {
   const clean = (role || "user").trim().toLowerCase();
@@ -40,10 +40,12 @@ const ORGANIZER_PERMISSIONS = [
 
 export default function DashboardProfilePage() {
   const [user, setUser] = useState<User | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [organizerEvents, setOrganizerEvents] = useState<BackendEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -89,30 +91,19 @@ export default function DashboardProfilePage() {
       if (cachedUser) {
         setUser(cachedUser);
         setLoading(false);
-        try {
-          const saved = localStorage.getItem(`fasttix_avatar_${cachedUser.id}`);
-          if (saved) setAvatarPreview(saved);
-        } catch {
-          // Ignore storage read errors
-        }
       }
       if (cachedEvents) {
         setOrganizerEvents(cachedEvents);
       }
 
       try {
-        const profileRes = await authService.getProfile();
+        const profileRes = await authService.getProfile({ forceRefresh: true });
         if (cancelled) return;
 
         const activeUser = profileRes?.user ?? cachedUser;
         if (activeUser) {
           setUser(activeUser);
-          try {
-            const saved = localStorage.getItem(`fasttix_avatar_${activeUser.id}`);
-            if (saved) setAvatarPreview(saved);
-          } catch {
-            // Ignore storage read errors
-          }
+          authService.syncStoredUser(activeUser, profileRes?.message);
         }
 
         if (activeUser && !authService.isGlobalAdmin(activeUser)) {
@@ -155,62 +146,62 @@ export default function DashboardProfilePage() {
     };
   }, [organizerEvents]);
 
-  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (avatarInputRef.current) {
       avatarInputRef.current.value = "";
     }
-    if (!file) return;
+    if (!file || uploadingAvatar || removingAvatar) return;
 
     setError(null);
     setPhotoNotice(null);
 
-    if (
-      !ALLOWED_UPLOAD_MIME_TYPES.includes(
-        file.type as (typeof ALLOWED_UPLOAD_MIME_TYPES)[number]
-      )
-    ) {
-      setError("Invalid image format. Please choose a JPG, PNG, or WebP file.");
+    const validationError = validatePhotoFile(file);
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      setError("Profile photo must be 2 MB or smaller.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      const dataUrl = reader.result;
-      setAvatarPreview(dataUrl);
-      if (user?.id) {
-        try {
-          localStorage.setItem(`fasttix_avatar_${user.id}`, dataUrl);
-        } catch {
-          setError("Could not store photo locally (browser storage quota exceeded).");
-          return;
-        }
-      }
-      setPhotoNotice(
-        "Profile photo updated in this browser. Cloud storage sync is pending backend support for user profile photos."
+    try {
+      setUploadingAvatar(true);
+      const res = await authService.uploadMyAvatar(file);
+      setUser(res.user);
+      setFailedAvatarUrl(null);
+      setPhotoNotice(res.message || "Profile photo updated successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to upload profile photo."
       );
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleRemoveAvatar = () => {
-    setError(null);
-    setPhotoNotice(null);
-    setAvatarPreview(null);
-    if (user?.id) {
-      try {
-        localStorage.removeItem(`fasttix_avatar_${user.id}`);
-      } catch {
-        // Ignore storage errors
-      }
+    } finally {
+      setUploadingAvatar(false);
     }
   };
+
+  const handleRemoveAvatar = async () => {
+    if (uploadingAvatar || removingAvatar) return;
+
+    setError(null);
+    setPhotoNotice(null);
+
+    try {
+      setRemovingAvatar(true);
+      const res = await authService.deleteMyAvatar();
+      setUser(res.user);
+      setFailedAvatarUrl(null);
+      setPhotoNotice(res.message || "Profile photo removed.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to remove profile photo."
+      );
+    } finally {
+      setRemovingAvatar(false);
+    }
+  };
+
+  const avatarUrl = user?.avatar_url?.trim() || null;
+  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <div className="max-w-5xl mx-auto py-2 space-y-6">
@@ -289,11 +280,12 @@ export default function DashboardProfilePage() {
               <div className="h-20 bg-gradient-to-r from-[#152D9C] to-[#1D63E8]" />
               <div className="px-6 pb-6 -mt-10 text-center">
                 <div className="w-20 h-20 mx-auto rounded-full bg-[#EEF4FF] border-4 border-white shadow-sm text-[#1D63E8] flex items-center justify-center text-2xl font-extrabold overflow-hidden">
-                  {avatarPreview ? (
+                  {showAvatar && avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={avatarPreview}
+                      src={avatarUrl}
                       alt={displayName}
+                      onError={() => setFailedAvatarUrl(avatarUrl)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -304,7 +296,7 @@ export default function DashboardProfilePage() {
                 <input
                   ref={avatarInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={ALLOWED_UPLOAD_MIME_TYPES.join(",")}
                   onChange={handleAvatarFileChange}
                   className="hidden"
                 />
@@ -312,8 +304,9 @@ export default function DashboardProfilePage() {
                 <div className="mt-3 flex items-center justify-center gap-2">
                   <button
                     type="button"
+                    disabled={uploadingAvatar || removingAvatar}
                     onClick={() => avatarInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
                   >
                     <svg
                       className="w-3.5 h-3.5 text-slate-500"
@@ -329,16 +322,17 @@ export default function DashboardProfilePage() {
                       <circle cx="8.5" cy="8.5" r="1.5" />
                       <path d="M21 15l-5-5L5 21" />
                     </svg>
-                    <span>Change Photo</span>
+                    <span>{uploadingAvatar ? "Uploading..." : "Change Photo"}</span>
                   </button>
 
-                  {avatarPreview && (
+                  {avatarUrl && (
                     <button
                       type="button"
-                      onClick={handleRemoveAvatar}
-                      className="inline-flex items-center px-2.5 py-1.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer"
+                      disabled={uploadingAvatar || removingAvatar}
+                      onClick={() => void handleRemoveAvatar()}
+                      className="inline-flex items-center px-2.5 py-1.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                     >
-                      Remove
+                      {removingAvatar ? "Removing..." : "Remove"}
                     </button>
                   )}
                 </div>
