@@ -616,6 +616,16 @@ export default function EventDetailDashboardPage({
                             }`
                           : "No venue assigned"}
                       </span>
+                      {event.venue?.layout_image_url && (
+                        <a
+                          href={event.venue.layout_image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-semibold text-[#1D63E8] hover:underline shrink-0"
+                        >
+                          Denah ↗
+                        </a>
+                      )}
                     </div>
 
                     {/* Performers / Live Show */}
