@@ -1,8 +1,11 @@
+export const USER_PROFILE_UPDATED_EVENT = "fasttix:user-updated";
+
 export interface User {
   id: number;
   nama: string;
   email: string;
   no_hp?: string;
+  avatar_url?: string | null;
   role_id: number;
   role?: string;
   created_at?: string;
@@ -148,10 +151,8 @@ export const authService = {
       }
       if (data.user) {
         localStorage.setItem("user_profile", JSON.stringify(data.user));
-        cachedProfileResponse = {
-          data: { message: data.message || "OK", user: data.user },
-          timestamp: Date.now(),
-        };
+        // Login query does not select avatar_url; force getProfile() to fetch full profile.
+        cachedProfileResponse = null;
       }
     }
 
@@ -300,15 +301,18 @@ export const authService = {
           throw new Error(errorMsg);
         }
 
-        if (typeof window !== "undefined" && data.user) {
-          localStorage.setItem("user_profile", JSON.stringify(data.user));
-        }
-
         const profileResp = data as ProfileResponse;
-        cachedProfileResponse = {
-          data: profileResp,
-          timestamp: Date.now(),
-        };
+        if (profileResp.user) {
+          profileResp.user = this.syncUser(
+            profileResp.user,
+            profileResp.message || "OK"
+          );
+        } else {
+          cachedProfileResponse = {
+            data: profileResp,
+            timestamp: Date.now(),
+          };
+        }
         return profileResp;
       } finally {
         inflightProfilePromise = null;
@@ -327,6 +331,9 @@ export const authService = {
       localStorage.removeItem("user_profile");
       deleteCookie("access_token");
       deleteCookie("refresh_token");
+      window.dispatchEvent(
+        new CustomEvent(USER_PROFILE_UPDATED_EVENT, { detail: null })
+      );
       try {
         const prefixes = [
           "fasttix_events_cache_",
@@ -520,6 +527,100 @@ export const authService = {
     const target = user === undefined ? this.getUser() : user;
     const role = target?.role?.trim().toLowerCase() || "";
     return role === "admin" || role === "superadmin" || role === "organizer";
+  },
+
+  syncUser(user: User, message = "OK"): User {
+    const normalized: User = {
+      ...user,
+      avatar_url: user.avatar_url ? user.avatar_url : null,
+    };
+    if (typeof window !== "undefined") {
+      localStorage.setItem("user_profile", JSON.stringify(normalized));
+      window.dispatchEvent(
+        new CustomEvent(USER_PROFILE_UPDATED_EVENT, { detail: normalized })
+      );
+    }
+    cachedProfileResponse = {
+      data: { message, user: normalized },
+      timestamp: Date.now(),
+    };
+    return normalized;
+  },
+
+  async uploadAvatar(file: File, replace = false): Promise<ProfileResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await this.authFetch(`${API_BASE_URL}/profile/avatar`, {
+      method: replace ? "PUT" : "POST",
+      body: formData,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401) {
+        this.clearSession();
+        throw new Error(
+          data.message ||
+            "Your login session is invalid or has expired. Please sign in again."
+        );
+      }
+      throw new Error(
+        data.message || "Gagal mengunggah foto profil. Silakan coba lagi."
+      );
+    }
+
+    const responseData = data as ProfileResponse;
+    if (responseData.user) {
+      responseData.user = this.syncUser(
+        responseData.user,
+        responseData.message || "OK"
+      );
+    }
+    return responseData;
+  },
+
+  async deleteAvatar(): Promise<ProfileResponse> {
+    if (!this.getToken()) {
+      this.clearSession();
+      throw new Error(
+        "Your login session is invalid or has expired. Please sign in again."
+      );
+    }
+
+    const res = await this.authFetch(`${API_BASE_URL}/profile/avatar`, {
+      method: "DELETE",
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401) {
+        this.clearSession();
+        throw new Error(
+          data.message ||
+            "Your login session is invalid or has expired. Please sign in again."
+        );
+      }
+      throw new Error(
+        data.message || "Gagal menghapus foto profil. Silakan coba lagi."
+      );
+    }
+
+    const responseData = data as ProfileResponse;
+    if (responseData.user) {
+      responseData.user = this.syncUser(
+        { ...responseData.user, avatar_url: null },
+        responseData.message || "OK"
+      );
+    }
+    return responseData;
   },
 
   getCacheScope(): string {

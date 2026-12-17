@@ -7,7 +7,9 @@ export interface EventVenue {
   alamat?: string;
   kota?: string;
   provinsi?: string;
+  kapasitas_total?: number;
   kapasitas?: number;
+  layout_image_url?: string | null;
 }
 
 export interface EventOrganizer {

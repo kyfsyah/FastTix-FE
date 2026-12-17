@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { authService, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 import ProfileDropdown from "./ProfileDropdown";
 
 function NavbarInner() {
@@ -68,8 +68,20 @@ function NavbarInner() {
 
     syncUser();
 
+    const handleProfileUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted) {
+        setUser(customEvent.detail ?? authService.getUser());
+      }
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+
     return () => {
       isMounted = false;
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, []);
 

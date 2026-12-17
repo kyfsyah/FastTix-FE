@@ -34,6 +34,7 @@ export interface Venue {
   negara?: string | null;
   deskripsi?: string | null;
   foto?: string | null;
+  layout_image_url?: string | null;
   kapasitas_total: number;
   created_at?: string;
   updated_at?: string;
@@ -48,6 +49,7 @@ export interface VenuePayload {
   negara?: string | null;
   deskripsi?: string | null;
   foto?: string | null;
+  layout_image_url?: string | null;
   kapasitas_total: number;
 }
 
@@ -450,6 +452,44 @@ export const venueService = {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.message || "Failed to delete venue seat");
+    }
+    return data;
+  },
+
+  async uploadLayout(
+    venueId: number | string,
+    file: File,
+    replace = false
+  ): Promise<{ message: string; data?: Venue }> {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/venues/${venueId}/layout`,
+      {
+        method: replace ? "PUT" : "POST",
+        body: formData,
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || "Failed to upload venue layout");
+    }
+    return data;
+  },
+
+  async deleteLayout(
+    venueId: number | string
+  ): Promise<{ message: string; data?: Venue }> {
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/venues/${venueId}/layout`,
+      {
+        method: "DELETE",
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || "Failed to delete venue layout");
     }
     return data;
   },

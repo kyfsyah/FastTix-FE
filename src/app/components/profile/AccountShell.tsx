@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Navbar from "@/app/components/common/Navbar";
-import { authService, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 import ProfileSidebar, { AccountSummary } from "./ProfileSidebar";
 import ProfileTabs from "./ProfileTabs";
 
@@ -22,7 +22,6 @@ export default function AccountShell({
 }: AccountShellProps) {
   const router = useRouter();
   const [internalUser, setInternalUser] = useState<User | null>(null);
-  const [internalAvatar, setInternalAvatar] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -33,12 +32,6 @@ export default function AccountShell({
       const cached = await Promise.resolve(authService.getUser());
       if (cached && isMounted) {
         setInternalUser(cached);
-        try {
-          const saved = localStorage.getItem(`fasttix_avatar_${cached.id}`);
-          if (saved) setInternalAvatar(saved);
-        } catch {
-          // Ignore storage read errors
-        }
       }
 
       if (authService.isAuthenticated()) {
@@ -46,14 +39,6 @@ export default function AccountShell({
           const res = await authService.getProfile();
           if (res?.user && isMounted) {
             setInternalUser(res.user);
-            try {
-              const saved = localStorage.getItem(
-                `fasttix_avatar_${res.user.id}`
-              );
-              if (saved) setInternalAvatar(saved);
-            } catch {
-              // Ignore storage read errors
-            }
           }
         } catch (err) {
           console.warn("Failed fetching /api/profile:", err);
@@ -62,14 +47,27 @@ export default function AccountShell({
     };
 
     loadUser();
+
+    const handleProfileUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted) {
+        setInternalUser(customEvent.detail ?? authService.getUser());
+      }
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+
     return () => {
       isMounted = false;
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, [userOverride]);
 
   const user = userOverride !== undefined ? userOverride : internalUser;
   const avatarPreview =
-    avatarOverride !== undefined ? avatarOverride : internalAvatar;
+    avatarOverride !== undefined ? avatarOverride : user?.avatar_url || null;
 
   const handleEditProfile = () => {
     if (onEditProfileClick) {

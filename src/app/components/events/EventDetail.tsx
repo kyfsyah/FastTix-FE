@@ -7,6 +7,7 @@ import Navbar from "@/app/components/common/Navbar";
 import Footer from "@/app/components/common/Footer";
 import TicketCategoryList, { TicketCategory } from "./TicketCategoryList";
 import VenueMap from "./VenueMap";
+import VenueLayoutSection from "./VenueLayoutSection";
 import CheckoutModal from "./CheckoutModal";
 import { authService, User } from "@/lib/auth";
 import { eventService, BackendEvent } from "@/lib/event";
@@ -499,7 +500,14 @@ export default function EventDetail({ eventId }: EventDetailProps) {
             )}
 
             {/* Ticket Category Selection Box */}
-            <div id="pilihan-tiket" className="pt-4">
+            <div id="pilihan-tiket" className="pt-4 space-y-5">
+              {(backendEvent.venue || mappedTickets.length > 0) && (
+                <VenueLayoutSection
+                  venueName={backendEvent.venue?.nama}
+                  layoutImageUrl={backendEvent.venue?.layout_image_url}
+                  areas={mappedTickets}
+                />
+              )}
               <TicketCategoryList
                 key={ticketListKey}
                 categories={mappedTickets}

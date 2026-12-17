@@ -9,6 +9,8 @@ export interface AccountSummary {
   eventTicketCount: number | null;
 }
 
+import UserAvatar from "../common/UserAvatar";
+
 interface ProfileSidebarProps {
   user: User | null;
   avatarPreview: string | null;
@@ -28,7 +30,6 @@ export default function ProfileSidebar({
 }: ProfileSidebarProps) {
   const displayName = user?.nama || user?.email || "User";
   const displayEmail = user?.email || "-";
-  const initial = displayName.charAt(0).toUpperCase();
 
   const summaryItems = [
     {
@@ -85,18 +86,11 @@ export default function ProfileSidebar({
     <aside className="w-full lg:w-[272px] xl:w-[280px] shrink-0 space-y-5">
       {/* User Identity Card */}
       <div className="bg-white rounded-2xl px-5 py-6 border border-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.03)] flex flex-col items-center text-center">
-        <div className="w-[68px] h-[68px] rounded-full bg-[#ECEFF5] text-slate-700 flex items-center justify-center text-xl font-medium overflow-hidden mb-3.5 shrink-0">
-          {avatarPreview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={avatarPreview}
-              alt={displayName}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <span>{initial}</span>
-          )}
-        </div>
+        <UserAvatar
+          name={displayName}
+          avatarUrl={avatarPreview}
+          className="w-[68px] h-[68px] rounded-full bg-[#ECEFF5] text-slate-700 flex items-center justify-center text-xl font-medium overflow-hidden mb-3.5 shrink-0"
+        />
 
         <h2 className="text-[15px] font-bold text-slate-900 leading-snug break-all">
           {displayName}

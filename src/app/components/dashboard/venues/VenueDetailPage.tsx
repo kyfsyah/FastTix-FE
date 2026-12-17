@@ -9,6 +9,7 @@ import {
   VenueSeat,
   venueService,
 } from "@/lib/venue";
+import { validatePhotoFile } from "@/lib/upload";
 import TableActionMenu from "../common/TableActionMenu";
 
 interface VenueDetailPageProps {
@@ -116,6 +117,36 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
   );
   const [submittingBulk, setSubmittingBulk] = useState(false);
   const seatsPanelRef = useRef<HTMLElement | null>(null);
+
+  // Venue layout management states
+  const layoutInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedLayoutFile, setSelectedLayoutFile] = useState<File | null>(
+    null
+  );
+  const [layoutPreviewUrl, setLayoutPreviewUrl] = useState<string | null>(null);
+  const [uploadingLayout, setUploadingLayout] = useState(false);
+  const [deletingLayout, setDeletingLayout] = useState(false);
+  const [isLayoutZoomOpen, setIsLayoutZoomOpen] = useState(false);
+  const [brokenLayoutUrl, setBrokenLayoutUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (layoutPreviewUrl) {
+        URL.revokeObjectURL(layoutPreviewUrl);
+      }
+    };
+  }, [layoutPreviewUrl]);
+
+  useEffect(() => {
+    if (!isLayoutZoomOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsLayoutZoomOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isLayoutZoomOpen]);
 
   const loadSeats = useCallback(async (areaId: number, page = 1) => {
     try {
@@ -502,6 +533,118 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
     }
   };
 
+  const resetLayoutSelection = () => {
+    setSelectedLayoutFile(null);
+    setLayoutPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    if (layoutInputRef.current) {
+      layoutInputRef.current.value = "";
+    }
+  };
+
+  const handleSelectLayoutFile = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const validationError = validatePhotoFile(file);
+    if (validationError) {
+      setError(validationError);
+      setSuccess(null);
+      if (layoutInputRef.current) {
+        layoutInputRef.current.value = "";
+      }
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    setSelectedLayoutFile(file);
+    setBrokenLayoutUrl(null);
+    setLayoutPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+  };
+
+  const handleSaveLayout = async () => {
+    if (!venue || !selectedLayoutFile) return;
+
+    try {
+      setUploadingLayout(true);
+      setError(null);
+      setSuccess(null);
+
+      const hasExisting = Boolean(venue.layout_image_url?.trim());
+      const res = await venueService.uploadLayout(
+        venue.id,
+        selectedLayoutFile,
+        hasExisting
+      );
+
+      if (res.data) {
+        setVenue(res.data);
+      } else {
+        await loadVenueAndAreas();
+      }
+      setBrokenLayoutUrl(null);
+      resetLayoutSelection();
+      setSuccess(
+        res.message ||
+          (hasExisting
+            ? "Venue layout replaced successfully."
+            : "Venue layout uploaded successfully.")
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to upload venue layout."
+      );
+    } finally {
+      setUploadingLayout(false);
+    }
+  };
+
+  const handleDeleteLayout = async () => {
+    if (!venue || !venue.layout_image_url?.trim()) return;
+    if (
+      !window.confirm(
+        `Remove the layout image for "${venue.nama}"? Customers will no longer see it.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setDeletingLayout(true);
+      setError(null);
+      setSuccess(null);
+
+      const res = await venueService.deleteLayout(venue.id);
+      if (res.data) {
+        setVenue(res.data);
+      } else {
+        setVenue((prev) => (prev ? { ...prev, layout_image_url: null } : prev));
+      }
+      resetLayoutSelection();
+      setIsLayoutZoomOpen(false);
+      setBrokenLayoutUrl(null);
+      setSuccess(res.message || "Venue layout deleted successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete venue layout."
+      );
+    } finally {
+      setDeletingLayout(false);
+    }
+  };
+
+  const activeLayoutUrl = layoutPreviewUrl || venue?.layout_image_url?.trim() || "";
+  const canRenderLayoutPreview =
+    activeLayoutUrl.length > 0 && brokenLayoutUrl !== activeLayoutUrl;
+
   return (
     <div className="space-y-6">
       <div>
@@ -549,6 +692,130 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
         </div>
       ) : venue ? (
         <>
+          {/* Venue Layout / Seating Plan */}
+          <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Venue Layout / Seating Plan
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Upload a floor plan or seating chart (JPEG, PNG, WebP, max 5
+                  MB) visible on customer event pages.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={layoutInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleSelectLayoutFile}
+                  className="hidden"
+                />
+
+                {!selectedLayoutFile ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => layoutInputRef.current?.click()}
+                      disabled={uploadingLayout || deletingLayout}
+                      className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                    >
+                      {venue.layout_image_url?.trim()
+                        ? "Replace Layout"
+                        : "Upload Layout"}
+                    </button>
+
+                    {venue.layout_image_url?.trim() && (
+                      <button
+                        type="button"
+                        onClick={handleDeleteLayout}
+                        disabled={uploadingLayout || deletingLayout}
+                        className="inline-flex items-center justify-center px-3.5 py-2 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                      >
+                        {deletingLayout ? "Deleting..." : "Delete Layout"}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSaveLayout}
+                      disabled={uploadingLayout}
+                      className="inline-flex items-center justify-center px-3.5 py-2 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                    >
+                      {uploadingLayout ? "Saving..." : "Save Layout"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetLayoutSelection}
+                      disabled={uploadingLayout}
+                      className="inline-flex items-center justify-center px-3.5 py-2 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4">
+              {selectedLayoutFile && (
+                <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Preview ready: <strong>{selectedLayoutFile.name}</strong> (
+                    {(selectedLayoutFile.size / 1024).toFixed(0)} KB). Click{" "}
+                    <strong>Save Layout</strong> to publish.
+                  </span>
+                </div>
+              )}
+
+              {canRenderLayoutPreview ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsLayoutZoomOpen(true)}
+                    className="block w-full cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-[#1D63E8]"
+                    aria-label="Enlarge venue layout preview"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={activeLayoutUrl}
+                      alt={`${venue.nama} seating layout`}
+                      onError={() => setBrokenLayoutUrl(activeLayoutUrl)}
+                      className="w-full max-h-[340px] object-contain mx-auto"
+                    />
+                  </button>
+                  <div className="px-3.5 py-2 border-t border-slate-200/70 bg-white flex items-center justify-between text-xs text-slate-500">
+                    <span>
+                      {layoutPreviewUrl
+                        ? "Unsaved local preview"
+                        : "Published venue layout"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsLayoutZoomOpen(true)}
+                      className="font-semibold text-[#1D63E8] hover:underline cursor-pointer"
+                    >
+                      View Full Size
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-8 text-center">
+                  <p className="text-sm font-medium text-slate-600">
+                    No venue layout uploaded yet.
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Click Upload Layout above to add a seating plan or floor map.
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+
           {/* Venue Areas Table */}
           <section className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1271,6 +1538,43 @@ export default function VenueDetailPage({ venueId }: VenueDetailPageProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Layout Preview Modal */}
+      {isLayoutZoomOpen && canRenderLayoutPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Venue layout full view"
+          onClick={() => setIsLayoutZoomOpen(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {venue?.nama ? `${venue.nama} — Layout` : "Venue Layout"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsLayoutZoomOpen(false)}
+                className="px-3 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="p-4 overflow-auto bg-slate-50 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activeLayoutUrl}
+                alt={`${venue?.nama || "Venue"} seating layout`}
+                className="max-w-full max-h-[76vh] object-contain rounded-lg"
+              />
+            </div>
           </div>
         </div>
       )}

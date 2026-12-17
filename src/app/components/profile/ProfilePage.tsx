@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { authService, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 import AccountShell from "./AccountShell";
 import ProfileForm from "./ProfileForm";
 
 export default function ProfilePage() {
   const [user, setUser] = useState<User | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [draftAvatarPreview, setDraftAvatarPreview] = useState<string | null>(
+    null
+  );
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -17,16 +19,6 @@ export default function ProfilePage() {
       const cached = await Promise.resolve(authService.getUser());
       if (cached && isMounted) {
         setUser(cached);
-        try {
-          const savedAvatar = localStorage.getItem(
-            `fasttix_avatar_${cached.id}`
-          );
-          if (savedAvatar) {
-            setAvatarPreview(savedAvatar);
-          }
-        } catch {
-          // Ignore storage read errors
-        }
       }
 
       if (authService.isAuthenticated()) {
@@ -34,16 +26,6 @@ export default function ProfilePage() {
           const res = await authService.getProfile();
           if (res?.user && isMounted) {
             setUser(res.user);
-            try {
-              const savedAvatar = localStorage.getItem(
-                `fasttix_avatar_${res.user.id}`
-              );
-              if (savedAvatar) {
-                setAvatarPreview(savedAvatar);
-              }
-            } catch {
-              // Ignore storage read errors
-            }
           }
         } catch (err) {
           console.warn("Failed fetching /api/profile:", err);
@@ -52,21 +34,23 @@ export default function ProfilePage() {
     };
 
     syncProfile();
+
+    const handleProfileUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted && customEvent.detail !== undefined) {
+        setUser(customEvent.detail);
+      }
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+
     return () => {
       isMounted = false;
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, []);
-
-  const handleAvatarChange = (previewUrl: string) => {
-    setAvatarPreview(previewUrl);
-    if (user?.id) {
-      try {
-        localStorage.setItem(`fasttix_avatar_${user.id}`, previewUrl);
-      } catch {
-        // Ignore storage quota errors
-      }
-    }
-  };
 
   const handleEditProfile = () => {
     nameInputRef.current?.focus();
@@ -86,24 +70,25 @@ export default function ProfilePage() {
       no_hp: payload.no_hp,
     };
 
-    setUser(updatedUser);
     try {
-      localStorage.setItem("user_profile", JSON.stringify(updatedUser));
+      const synced = authService.syncUser(updatedUser);
+      setUser(synced);
     } catch {
-      // Ignore storage errors
+      setUser(updatedUser);
     }
   };
 
   return (
     <AccountShell
       userOverride={user}
-      avatarOverride={avatarPreview}
+      avatarOverride={draftAvatarPreview ?? undefined}
       onEditProfileClick={handleEditProfile}
     >
       <ProfileForm
         user={user}
-        avatarPreview={avatarPreview}
-        onAvatarChange={handleAvatarChange}
+        avatarPreview={draftAvatarPreview ?? user?.avatar_url ?? null}
+        onDraftAvatarChange={setDraftAvatarPreview}
+        onUserUpdated={setUser}
         onSaveProfile={handleSaveProfile}
         nameInputRef={nameInputRef}
       />
