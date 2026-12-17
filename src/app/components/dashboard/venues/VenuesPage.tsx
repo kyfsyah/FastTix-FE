@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Venue, VenuePayload, venueService } from "@/lib/venue";
 import TableActionMenu from "../common/TableActionMenu";
+import VenueLayoutPanel from "./VenueLayoutPanel";
 
 interface VenueFormState {
   nama: string;
@@ -267,12 +268,19 @@ export default function VenuesPage() {
                       #{venue.id}
                     </td>
                     <td className="py-3 px-4">
-                      <Link
-                        href={`/dashboard/venues/${venue.id}`}
-                        className="font-semibold text-slate-900 hover:text-[#1D63E8] transition"
-                      >
-                        {venue.nama}
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/dashboard/venues/${venue.id}`}
+                          className="font-semibold text-slate-900 hover:text-[#1D63E8] transition"
+                        >
+                          {venue.nama}
+                        </Link>
+                        {venue.layout_image_url && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold">
+                            Layout ✓
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-400 truncate max-w-xs">
                         {venue.alamat}
                       </div>
@@ -434,6 +442,24 @@ export default function VenuesPage() {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8]"
                 />
               </div>
+
+              {editingVenue && (
+                <VenueLayoutPanel
+                  venue={editingVenue}
+                  compact
+                  onUpdated={(updatedVenue, msg) => {
+                    setEditingVenue(updatedVenue);
+                    setVenues((prev) =>
+                      prev.map((v) =>
+                        v.id === updatedVenue.id ? { ...v, ...updatedVenue } : v
+                      )
+                    );
+                    setError(null);
+                    setSuccess(msg);
+                  }}
+                  onError={(msg) => setError(msg)}
+                />
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
