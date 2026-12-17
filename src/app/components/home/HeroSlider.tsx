@@ -1,24 +1,37 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import Image from "next/image";
+
+interface HeroBanner {
+  id: number;
+  src: string;
+  alt: string;
+}
+
+const HERO_BANNERS: HeroBanner[] = [
+  {
+    id: 1,
+    src: "/image/Banner/fasttix-akhir-tahun.png",
+    alt: "FastTix - Tutup tahun di barisan depan. Temukan konser dan festival akhir tahun.",
+  },
+  {
+    id: 2,
+    src: "/image/Banner/fasttix-tiket.png",
+    alt: "FastTix - Tiket ngebut, antre lewat. Beli dari HP, langsung dapat e-ticket.",
+  },
+  {
+    id: 3,
+    src: "/image/Banner/fasttix-jual.png",
+    alt: "FastTix - Punya acara? Jual di sini. Buat event dan pantau penjualan di satu tempat.",
+  },
+];
 
 export default function HeroSlider() {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
 
-  // 9 Hero Slides matching reference
-  const heroBanners = [
-    { id: 1, label: "Banner Slide 1" },
-    { id: 2, label: "Banner Slide 2" },
-    { id: 3, label: "Banner Slide 3" },
-    { id: 4, label: "Banner Slide 4" },
-    { id: 5, label: "Banner Slide 5" },
-    { id: 6, label: "Banner Slide 6" },
-    { id: 7, label: "Banner Slide 7" },
-    { id: 8, label: "Banner Slide 8" },
-    { id: 9, label: "Banner Slide 9" },
-  ];
-
-  const totalSlides = heroBanners.length;
+  const totalSlides = HERO_BANNERS.length;
 
   const nextSlide = useCallback(() => {
     setActiveSlide((prev) => (prev + 1) % totalSlides);
@@ -28,15 +41,16 @@ export default function HeroSlider() {
     setActiveSlide((prev) => (prev - 1 + totalSlides) % totalSlides);
   }, [totalSlides]);
 
-  // Auto-play slider every 4.5 seconds
+  // Auto-play slider every 4.5 seconds unless hovered
   useEffect(() => {
+    if (isPaused) return;
     const timer = setInterval(() => {
       nextSlide();
     }, 4500);
     return () => clearInterval(timer);
-  }, [nextSlide]);
+  }, [isPaused, nextSlide]);
 
-  // Helper to get relative circular index (-3 to +3) for 3D stacked banner carousel
+  // Circular offset for 3 stacked slides (-1, 0, +1)
   const getRelativeOffset = (index: number) => {
     let diff = index - activeSlide;
     if (diff > totalSlides / 2) diff -= totalSlides;
@@ -46,80 +60,60 @@ export default function HeroSlider() {
 
   return (
     <section
-      className="w-full max-w-[1600px] mx-auto px-2 sm:px-6 pt-6 sm:pt-8 pb-3 overflow-hidden"
+      className="w-full max-w-[1600px] mx-auto px-3 sm:px-6 pt-6 sm:pt-8 pb-3 overflow-hidden"
       style={{ contain: "layout paint" }}
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
     >
-      <div className="relative w-full h-[260px] sm:h-[380px] md:h-[480px] lg:h-[520px] flex items-center justify-center">
-        {heroBanners.map((slide, index) => {
+      {/* Aspect-locked stage matching the 1600x480 (10:3) banners so text & artwork never crop */}
+      <div className="relative w-[88%] sm:w-[82%] lg:w-[80%] max-w-[1280px] mx-auto aspect-[10/3] flex items-center justify-center">
+        {HERO_BANNERS.map((slide, index) => {
           const offset = getRelativeOffset(index);
-          const absOffset = Math.abs(offset);
 
-          // Only show center slide and up to 2 stacked side layers on each side
-          if (absOffset > 2) return null;
-
-          // Layered transforms
           let translateX = "0%";
           let scale = 1;
           let zIndex = 30;
           let opacity = 1;
 
           if (offset === -1) {
-            translateX = "-12.5%";
-            scale = 0.94;
+            translateX = "-10.5%";
+            scale = 0.91;
             zIndex = 20;
-            opacity = 0.88;
+            opacity = 0.72;
           } else if (offset === 1) {
-            translateX = "12.5%";
-            scale = 0.94;
+            translateX = "10.5%";
+            scale = 0.91;
             zIndex = 20;
-            opacity = 0.88;
-          } else if (offset === -2) {
-            translateX = "-23.5%";
-            scale = 0.87;
-            zIndex = 10;
-            opacity = 0.65;
-          } else if (offset === 2) {
-            translateX = "23.5%";
-            scale = 0.87;
-            zIndex = 10;
-            opacity = 0.65;
+            opacity = 0.72;
           }
 
           return (
             <div
               key={slide.id}
               onClick={() => {
-                if (offset === -1 || offset === -2) prevSlide();
-                if (offset === 1 || offset === 2) nextSlide();
+                if (offset === -1) prevSlide();
+                if (offset === 1) nextSlide();
               }}
               style={{
                 transform: `translate3d(${translateX}, 0, 0) scale(${scale})`,
                 zIndex,
                 opacity,
               }}
-              className={`absolute w-[78%] md:w-[79%] lg:w-[80%] h-full rounded-[24px] sm:rounded-[32px] md:rounded-[38px] transition-[transform,opacity] duration-400 ease-out will-change-transform overflow-hidden border ${
+              className={`absolute inset-0 rounded-2xl sm:rounded-3xl md:rounded-[28px] transition-[transform,opacity] duration-500 ease-out will-change-transform overflow-hidden border ${
                 offset === 0
-                  ? "bg-slate-100 border-slate-200/90 shadow-[0_12px_36px_rgba(15,23,42,0.12)] cursor-default"
-                  : "bg-slate-200/90 border-slate-300/80 shadow-md cursor-pointer"
+                  ? "border-slate-200/80 shadow-[0_14px_38px_rgba(15,23,42,0.16)] cursor-default"
+                  : "border-slate-200/60 shadow-md cursor-pointer"
               }`}
             >
-              {/* Empty Image Placeholder Container */}
-              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 bg-gradient-to-br from-slate-100 via-slate-50 to-slate-200/80 relative">
-                <svg
-                  className="w-12 h-12 text-slate-300 mb-2.5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <polyline points="21 15 16 10 5 21" />
-                </svg>
-                <span className="text-sm font-semibold text-slate-400 tracking-wide">
-                  {slide.label}
-                </span>
-              </div>
+              <Image
+                src={slide.src}
+                alt={slide.alt}
+                fill
+                priority={index === 0}
+                sizes="(max-width: 640px) 88vw, (max-width: 1024px) 82vw, 1280px"
+                className="object-cover select-none"
+                draggable={false}
+              />
             </div>
           );
         })}
@@ -128,11 +122,22 @@ export default function HeroSlider() {
         <button
           type="button"
           onClick={prevSlide}
-          className="absolute left-[8.5%] sm:left-[8.8%] top-1/2 -translate-y-1/2 z-40 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white hover:bg-slate-50 text-slate-700 shadow-[0_4px_16px_rgba(0,0,0,0.16)] border border-slate-100 flex items-center justify-center transition cursor-pointer hover:scale-105 active:scale-95"
+          className="absolute -left-3 sm:-left-5 lg:-left-6 top-1/2 -translate-y-1/2 z-40 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-slate-50 text-slate-700 shadow-[0_4px_16px_rgba(0,0,0,0.16)] border border-slate-100 flex items-center justify-center transition cursor-pointer hover:scale-105 active:scale-95"
           aria-label="Previous slide"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          <svg
+            className="w-4 h-4 sm:w-5 sm:h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15 19l-7-7 7-7"
+            />
           </svg>
         </button>
 
@@ -140,20 +145,31 @@ export default function HeroSlider() {
         <button
           type="button"
           onClick={nextSlide}
-          className="absolute right-[8.5%] sm:right-[8.8%] top-1/2 -translate-y-1/2 z-40 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white hover:bg-slate-50 text-slate-700 shadow-[0_4px_16px_rgba(0,0,0,0.16)] border border-slate-100 flex items-center justify-center transition cursor-pointer hover:scale-105 active:scale-95"
+          className="absolute -right-3 sm:-right-5 lg:-right-6 top-1/2 -translate-y-1/2 z-40 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-slate-50 text-slate-700 shadow-[0_4px_16px_rgba(0,0,0,0.16)] border border-slate-100 flex items-center justify-center transition cursor-pointer hover:scale-105 active:scale-95"
           aria-label="Next slide"
         >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          <svg
+            className="w-4 h-4 sm:w-5 sm:h-5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            aria-hidden="true"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M9 5l7 7-7 7"
+            />
           </svg>
         </button>
       </div>
 
       {/* Pagination Dots */}
-      <div className="flex items-center justify-center gap-2 mt-5 mb-7">
-        {heroBanners.map((_, idx) => (
+      <div className="flex items-center justify-center gap-2 mt-4 sm:mt-5 mb-5 sm:mb-7">
+        {HERO_BANNERS.map((slide, idx) => (
           <button
-            key={idx}
+            key={slide.id}
             type="button"
             onClick={() => setActiveSlide(idx)}
             className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
