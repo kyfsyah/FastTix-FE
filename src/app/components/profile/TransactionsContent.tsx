@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Order, formatTicketSeat, orderService } from "@/lib/order";
 import { formatCustomerTicketLabel } from "@/lib/ticketDisplay";
 import TicketQRCode from "@/app/components/tickets/TicketQRCode";
+import RefundStatusBox from "@/app/components/orders/RefundStatusBox";
+import { getRefundStatusMeta } from "@/lib/refund";
 
 function formatRupiah(amount: number): string {
   return "Rp" + amount.toLocaleString("id-ID");
@@ -159,6 +161,20 @@ export default function TransactionsContent() {
                   >
                     {order.status}
                   </span>
+                  {order.event?.status?.toLowerCase() === "cancelled" && (
+                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
+                      Event Dibatalkan
+                    </span>
+                  )}
+                  {order.refund && (
+                    <span
+                      className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full border ${
+                        getRefundStatusMeta(order.refund.status).badgeClass
+                      }`}
+                    >
+                      Refund: {getRefundStatusMeta(order.refund.status).customerLabel}
+                    </span>
+                  )}
                 </div>
                 <span className="text-xs text-slate-400">
                   {formatDateTime(order.created_at)}
@@ -213,6 +229,15 @@ export default function TransactionsContent() {
                       QR Tiket
                     </Link>
                   )}
+                  {order.status.toLowerCase() === "cancelled" &&
+                    (Boolean(order.paid_at) || Boolean(order.refund)) && (
+                      <Link
+                        href={`/orders/${order.id}/tickets`}
+                        className="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-xs font-bold transition"
+                      >
+                        Info Refund
+                      </Link>
+                    )}
                   <button
                     type="button"
                     onClick={() => handleOpenDetail(order)}
@@ -352,13 +377,26 @@ export default function TransactionsContent() {
                 </div>
               </div>
 
-              {selectedOrder.status.toLowerCase() === "paid" &&
+              {(selectedOrder.refund ||
+                selectedOrder.event?.status?.toLowerCase() === "cancelled") && (
+                <RefundStatusBox
+                  refund={selectedOrder.refund}
+                  eventStatus={selectedOrder.event?.status}
+                />
+              )}
+
+              {(selectedOrder.status.toLowerCase() === "paid" ||
+                (selectedOrder.status.toLowerCase() === "cancelled" &&
+                  (Boolean(selectedOrder.paid_at) ||
+                    Boolean(selectedOrder.refund)))) &&
                 selectedOrder.tickets &&
                 selectedOrder.tickets.length > 0 && (
                   <div className="rounded-xl border border-slate-200/80 p-3.5 space-y-3 bg-[#FAFBFE]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-900">
-                        QR Tiket Check-In
+                        {selectedOrder.status.toLowerCase() === "cancelled"
+                          ? "Tiket Terkait (Dibatalkan)"
+                          : "QR Tiket Check-In"}
                       </span>
                       <Link
                         href={`/orders/${selectedOrder.id}/tickets`}
@@ -370,7 +408,10 @@ export default function TransactionsContent() {
 
                     <div className="space-y-2.5">
                       {selectedOrder.tickets.map((tk) => {
-                        const isUnused = tk.status.toLowerCase() === "valid";
+                        const isUnused =
+                          tk.status.toLowerCase() === "valid" &&
+                          selectedOrder.status.toLowerCase() !== "cancelled" &&
+                          Boolean(tk.qr_token);
                         const seatLabel = formatTicketSeat(tk);
                         return (
                           <div
