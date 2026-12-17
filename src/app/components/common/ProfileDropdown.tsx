@@ -11,6 +11,7 @@ interface ProfileDropdownProps {
 
 export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on outside click
@@ -33,6 +34,8 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
   const displayEmail = user.email || "user@example.com";
   const userInitial = displayName.charAt(0).toUpperCase();
   const canAccessDashboard = authService.isAdminOrOrganizer(user);
+  const avatarUrl = user.avatar_url?.trim() || null;
+  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <div ref={dropdownRef} className="relative">
@@ -43,10 +46,19 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
         className="w-[36px] h-[36px] rounded-full bg-[#0F2274] border-2 border-white/60 hover:border-white text-white flex items-center justify-center font-bold text-xs shadow-xs transition hover:scale-105 cursor-pointer relative overflow-hidden"
         aria-label="User profile menu"
       >
-        {/* Cool Avatar Illustration / Initial Icon */}
-        <span className="text-white text-[13px] font-extrabold tracking-tight">
-          {userInitial}
-        </span>
+        {showAvatar && avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatarUrl}
+            alt={displayName}
+            onError={() => setFailedAvatarUrl(avatarUrl)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <span className="text-white text-[13px] font-extrabold tracking-tight">
+            {userInitial}
+          </span>
+        )}
       </button>
 
       {/* Floating Dropdown Card matching screenshot */}
@@ -54,8 +66,18 @@ export default function ProfileDropdown({ user, onLogout }: ProfileDropdownProps
         <div className="absolute right-0 top-full mt-2.5 w-64 rounded-2xl bg-white border border-slate-100 shadow-[0_12px_40px_rgba(0,0,0,0.12)] p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
           {/* Header Section: Avatar + Name + Email */}
           <div className="flex items-center gap-3 px-3 py-2.5">
-            <div className="w-10 h-10 rounded-full bg-[#152D9C] text-white flex items-center justify-center font-extrabold text-sm shrink-0 border border-slate-200">
-              {userInitial}
+            <div className="w-10 h-10 rounded-full bg-[#152D9C] text-white flex items-center justify-center font-extrabold text-sm shrink-0 border border-slate-200 overflow-hidden">
+              {showAvatar && avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={displayName}
+                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                userInitial
+              )}
             </div>
             <div className="min-w-0 flex-1">
               <h4 className="text-[13px] font-bold text-slate-900 truncate leading-snug">
