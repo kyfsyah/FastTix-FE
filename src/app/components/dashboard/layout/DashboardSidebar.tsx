@@ -71,6 +71,27 @@ const NAV_SECTIONS: SidebarNavSection[] = [
           </svg>
         ),
       },
+      {
+        label: "QR Check-In",
+        href: "/dashboard/check-in",
+        icon: (
+          <svg
+            className="w-[18px] h-[18px]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z" />
+          </svg>
+        ),
+      },
     ],
   },
   {

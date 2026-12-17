@@ -12,6 +12,7 @@ interface DashboardNavbarProps {
 const ROUTE_TITLES: Record<string, string> = {
   "/dashboard": "Overview",
   "/dashboard/events": "Events",
+  "/dashboard/check-in": "QR Check-In",
   "/dashboard/categories": "Event Categories",
   "/dashboard/ticket-categories": "Ticket Categories",
   "/dashboard/singers": "Singers",

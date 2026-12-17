@@ -512,6 +512,28 @@ export default function EventDetailDashboardPage({
                     </div>
 
                     <div className="flex items-center gap-3.5">
+                      {!["draft", "cancelled"].includes(
+                        (event.status || "").trim().toLowerCase()
+                      ) && (
+                        <Link
+                          href={`/dashboard/check-in?eventId=${event.id}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold transition"
+                        >
+                          <svg
+                            className="w-3.5 h-3.5"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                          >
+                            <rect x="3" y="3" width="7" height="7" rx="1" />
+                            <rect x="14" y="3" width="7" height="7" rx="1" />
+                            <rect x="3" y="14" width="7" height="7" rx="1" />
+                            <path d="M14 14h3v3h-3zM18 18h3v3h-3z" />
+                          </svg>
+                          <span>QR Check-In</span>
+                        </Link>
+                      )}
                       <button
                         type="button"
                         disabled={loadingEditOptions}

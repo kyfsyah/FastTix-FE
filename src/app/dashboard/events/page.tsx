@@ -387,12 +387,24 @@ export default function DashboardEventsPage() {
                       </button>
                     </td>
                     <td className="py-3 px-4">
-                      <Link
-                        href={`/dashboard/events/${evt.id}/tickets`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EEF4FF] text-[#1D63E8] hover:bg-blue-100 text-xs font-semibold transition whitespace-nowrap"
-                      >
-                        Manage Tickets
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/dashboard/events/${evt.id}/tickets`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EEF4FF] text-[#1D63E8] hover:bg-blue-100 text-xs font-semibold transition whitespace-nowrap"
+                        >
+                          Manage Tickets
+                        </Link>
+                        {!["draft", "cancelled"].includes(
+                          (evt.status || "").trim().toLowerCase()
+                        ) && (
+                          <Link
+                            href={`/dashboard/check-in?eventId=${evt.id}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold transition whitespace-nowrap"
+                          >
+                            Check-In
+                          </Link>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-center">
                       <TableActionMenu
