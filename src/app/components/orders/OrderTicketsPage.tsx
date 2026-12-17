@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/app/components/common/Navbar";
 import Footer from "@/app/components/common/Footer";
 import TicketPassCard from "@/app/components/tickets/TicketPassCard";
+import RefundStatusBox from "@/app/components/orders/RefundStatusBox";
 import { authService } from "@/lib/auth";
 import {
   CustomerTicket,
@@ -191,7 +192,13 @@ export default function OrderTicketsPage({ orderId }: OrderTicketsPageProps) {
               Kembali ke Transaksi
             </Link>
           </div>
-        ) : order.status !== "paid" ? (
+        ) : order.status.toLowerCase() !== "paid" &&
+          !(
+            order.status.toLowerCase() === "cancelled" &&
+            (Boolean(order.paid_at) ||
+              Boolean(order.refund) ||
+              order.event?.status?.toLowerCase() === "cancelled")
+          ) ? (
           <div className="bg-white rounded-2xl border border-amber-200 p-8 text-center space-y-4 shadow-xs">
             <div className="w-14 h-14 mx-auto rounded-full bg-amber-50 text-amber-600 flex items-center justify-center">
               <svg
@@ -234,14 +241,22 @@ export default function OrderTicketsPage({ orderId }: OrderTicketsPageProps) {
           </div>
         ) : (
           <div className="space-y-6">
-            {/* Issued Banner & Summary */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6">
+            {/* Issued or Cancelled Event Banner & Summary */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
                 <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Pembayaran Lunas · E-Ticket Terbit
-                  </div>
+                  {order.status.toLowerCase() === "cancelled" ||
+                  order.event?.status?.toLowerCase() === "cancelled" ? (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 border border-rose-200 px-3 py-1 text-[11px] font-bold text-rose-700">
+                      <span className="w-2 h-2 rounded-full bg-rose-500" />
+                      Event Dibatalkan · E-Ticket Dinonaktifkan
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-bold text-emerald-700">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Pembayaran Lunas · E-Ticket Terbit
+                    </div>
+                  )}
                   <h1 className="text-xl font-extrabold text-slate-900 pt-1">
                     {order.event?.nama_konser || "E-Ticket Konser"}
                   </h1>
@@ -263,11 +278,20 @@ export default function OrderTicketsPage({ orderId }: OrderTicketsPageProps) {
                     {formatRupiah(order.total_harga)}
                   </span>
                   <span className="block text-[11px] font-semibold text-slate-600 mt-0.5">
-                    {validTicketsCount} dari {tickets.length} tiket siap
-                    check-in
+                    {order.status.toLowerCase() === "cancelled"
+                      ? `${tickets.length} tiket dibatalkan`
+                      : `${validTicketsCount} dari ${tickets.length} tiket siap check-in`}
                   </span>
                 </div>
               </div>
+
+              {(order.refund ||
+                order.event?.status?.toLowerCase() === "cancelled") && (
+                <RefundStatusBox
+                  refund={order.refund}
+                  eventStatus={order.event?.status}
+                />
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-xs">
                 <div>
