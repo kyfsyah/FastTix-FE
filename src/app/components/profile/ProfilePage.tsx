@@ -7,7 +7,6 @@ import ProfileForm from "./ProfileForm";
 
 export default function ProfilePage() {
   const [user, setUser] = useState<User | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -17,33 +16,14 @@ export default function ProfilePage() {
       const cached = await Promise.resolve(authService.getUser());
       if (cached && isMounted) {
         setUser(cached);
-        try {
-          const savedAvatar = localStorage.getItem(
-            `fasttix_avatar_${cached.id}`
-          );
-          if (savedAvatar) {
-            setAvatarPreview(savedAvatar);
-          }
-        } catch {
-          // Ignore storage read errors
-        }
       }
 
       if (authService.isAuthenticated()) {
         try {
-          const res = await authService.getProfile();
+          const res = await authService.getProfile({ forceRefresh: true });
           if (res?.user && isMounted) {
             setUser(res.user);
-            try {
-              const savedAvatar = localStorage.getItem(
-                `fasttix_avatar_${res.user.id}`
-              );
-              if (savedAvatar) {
-                setAvatarPreview(savedAvatar);
-              }
-            } catch {
-              // Ignore storage read errors
-            }
+            authService.syncStoredUser(res.user, res.message);
           }
         } catch (err) {
           console.warn("Failed fetching /api/profile:", err);
@@ -57,41 +37,29 @@ export default function ProfilePage() {
     };
   }, []);
 
-  const handleAvatarChange = (previewUrl: string) => {
-    setAvatarPreview(previewUrl);
-    if (user?.id) {
-      try {
-        localStorage.setItem(`fasttix_avatar_${user.id}`, previewUrl);
-      } catch {
-        // Ignore storage quota errors
-      }
-    }
+  const avatarPreview = user?.avatar_url?.trim() || null;
+
+  const handleAvatarUpload = async (file: File) => {
+    const res = await authService.uploadMyAvatar(file);
+    setUser(res.user);
+  };
+
+  const handleAvatarRemove = async () => {
+    const res = await authService.deleteMyAvatar();
+    setUser(res.user);
   };
 
   const handleEditProfile = () => {
     nameInputRef.current?.focus();
   };
 
-  const handleSaveProfile = async (payload: {
-    nama: string;
-    no_hp: string;
-  }) => {
+  const handleSaveProfile = async (payload: { nama: string }) => {
     if (!user) {
       throw new Error("User session not found. Please sign in again.");
     }
 
-    const updatedUser: User = {
-      ...user,
-      nama: payload.nama,
-      no_hp: payload.no_hp,
-    };
-
-    setUser(updatedUser);
-    try {
-      localStorage.setItem("user_profile", JSON.stringify(updatedUser));
-    } catch {
-      // Ignore storage errors
-    }
+    const res = await authService.updateProfileName({ nama: payload.nama });
+    setUser(res.user);
   };
 
   return (
@@ -103,7 +71,8 @@ export default function ProfilePage() {
       <ProfileForm
         user={user}
         avatarPreview={avatarPreview}
-        onAvatarChange={handleAvatarChange}
+        onAvatarUpload={handleAvatarUpload}
+        onAvatarRemove={handleAvatarRemove}
         onSaveProfile={handleSaveProfile}
         nameInputRef={nameInputRef}
       />
