@@ -12,6 +12,7 @@ export interface ManagedUser {
   nama: string;
   email: string;
   no_hp?: string | null;
+  avatar_url?: string | null;
   role_id: number;
   role: string;
   created_at?: string;
