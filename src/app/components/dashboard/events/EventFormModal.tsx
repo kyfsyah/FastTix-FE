@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { BackendEvent, EventPayload, eventService } from "@/lib/event";
 import { eventTicketService } from "@/lib/eventTicket";
+import { refundService } from "@/lib/refund";
 import { EventCategory } from "@/lib/category";
 import { Singer } from "@/lib/singer";
 import { Band } from "@/lib/band";
@@ -175,6 +176,7 @@ export default function EventFormModal({
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cancellationReason, setCancellationReason] = useState("");
 
   // Create-mode inline ticket category (CAT 1/2/3 split Regular + VIP/VVIP/other) setup state
   const [ticketCategories, setTicketCategories] = useState<TicketCategory[]>(
@@ -624,11 +626,40 @@ export default function EventFormModal({
       }
     }
 
+    const isCancellingEvent =
+      Boolean(editingEvent) &&
+      (editingEvent?.status || "").trim().toLowerCase() !== "cancelled" &&
+      form.status.toLowerCase() === "cancelled";
+    const trimmedCancelReason = cancellationReason.trim();
+    if (isCancellingEvent && !trimmedCancelReason) {
+      setError(
+        "Alasan pembatalan wajib diisi untuk memproses pembatalan & refund tiket."
+      );
+      return;
+    }
+
     try {
       setSubmitting(true);
       if (editingEvent) {
-        const res = await eventService.update(editingEvent.id, payload);
-        await onSaved(res.message || "Event updated successfully", res.data);
+        if (isCancellingEvent) {
+          const cancelRes = await refundService.cancelEvent(
+            editingEvent.id,
+            trimmedCancelReason
+          );
+          await onSaved(
+            cancelRes.message ||
+              "Event berhasil dibatalkan dan data refund telah dibuat.",
+            {
+              ...editingEvent,
+              ...payload,
+              status: "cancelled",
+              penjualan_dibuka: false,
+            } as BackendEvent
+          );
+        } else {
+          const res = await eventService.update(editingEvent.id, payload);
+          await onSaved(res.message || "Event updated successfully", res.data);
+        }
       } else {
         const res = await eventService.create(payload);
         const createdEvent = res.data;
@@ -799,7 +830,12 @@ export default function EventFormModal({
               <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white"
+                disabled={
+                  Boolean(editingEvent) &&
+                  (editingEvent?.status || "").trim().toLowerCase() ===
+                    "cancelled"
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md outline-none focus:border-[#1D63E8] bg-white disabled:bg-slate-50 disabled:text-slate-500"
               >
                 {EVENT_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -864,6 +900,36 @@ export default function EventFormModal({
               </div>
             )}
           </div>
+
+          {Boolean(editingEvent) &&
+            (editingEvent?.status || "").trim().toLowerCase() !== "cancelled" &&
+            form.status.toLowerCase() === "cancelled" && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-2">
+                <p className="text-xs font-bold text-rose-800">
+                  Konfirmasi Pembatalan Event &amp; Pembuatan Refund
+                </p>
+                <p className="text-[11px] text-rose-700 leading-relaxed">
+                  Menyimpan perubahan dengan status <strong>Cancelled</strong>{" "}
+                  akan otomatis menutup penjualan tiket, membatalkan tiket aktif,
+                  memicu refund otomatis Midtrans untuk order online yang sudah
+                  lunas, serta menyiapkan daftar refund offline.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-rose-900 mb-1">
+                    Alasan Pembatalan Event <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    required
+                    value={cancellationReason}
+                    onChange={(e) => setCancellationReason(e.target.value)}
+                    placeholder="Contoh: Kendala cuaca ekstrem / penjadwalan ulang venue"
+                    className="w-full px-3 py-2 text-xs border border-rose-300 rounded-md outline-none focus:border-rose-500 bg-white"
+                  />
+                </div>
+              </div>
+            )}
 
           {/* Inline Ticket Category & Price Setup during Event Creation */}
           {!editingEvent && (
