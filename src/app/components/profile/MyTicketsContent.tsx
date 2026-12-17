@@ -39,12 +39,15 @@ export default function MyTicketsContent() {
         (o.sales_channel || "online") === "online"
     ).length;
 
-    const paidOrders = allOrders.filter(
-      (o) => o.status.toLowerCase() === "paid"
+    const ticketOrders = allOrders.filter(
+      (o) =>
+        o.status.toLowerCase() === "paid" ||
+        (o.status.toLowerCase() === "cancelled" &&
+          (Boolean(o.paid_at) || Boolean(o.refund)))
     );
 
     const ticketBatches = await Promise.all(
-      paidOrders.map((o) => orderService.getMyOrderTickets(o.id))
+      ticketOrders.map((o) => orderService.getMyOrderTickets(o.id))
     );
 
     return {
