@@ -2,58 +2,32 @@
 
 import React, { useRef, useState } from "react";
 import { User } from "@/lib/auth";
+import { ALLOWED_UPLOAD_MIME_TYPES, validatePhotoFile } from "@/lib/upload";
 
 interface ProfileFormProps {
   user: User | null;
   avatarPreview: string | null;
-  onAvatarChange: (previewUrl: string) => void;
-  onSaveProfile: (payload: { nama: string; no_hp: string }) => Promise<void>;
+  onAvatarUpload: (file: File) => Promise<void>;
+  onAvatarRemove?: () => Promise<void>;
+  onSaveProfile: (payload: { nama: string }) => Promise<void>;
   nameInputRef?: React.RefObject<HTMLInputElement | null>;
-}
-
-const COUNTRY_CODES = [
-  { code: "+62", country: "ID" },
-  { code: "+60", country: "MY" },
-  { code: "+65", country: "SG" },
-];
-
-function splitPhone(rawPhone?: string): { dialCode: string; localNumber: string } {
-  const cleaned = (rawPhone || "").trim();
-  if (!cleaned) {
-    return { dialCode: "+62", localNumber: "" };
-  }
-
-  for (const item of COUNTRY_CODES) {
-    if (cleaned.startsWith(item.code)) {
-      return {
-        dialCode: item.code,
-        localNumber: cleaned.slice(item.code.length).trim(),
-      };
-    }
-  }
-
-  if (cleaned.startsWith("0")) {
-    return { dialCode: "+62", localNumber: cleaned.slice(1) };
-  }
-
-  return { dialCode: "+62", localNumber: cleaned };
 }
 
 export default function ProfileForm({
   user,
   avatarPreview,
-  onAvatarChange,
+  onAvatarUpload,
+  onAvatarRemove,
   onSaveProfile,
   nameInputRef,
 }: ProfileFormProps) {
-  const initialPhone = splitPhone(user?.no_hp);
   const [nama, setNama] = useState(user?.nama || "");
-  const [dialCode, setDialCode] = useState(initialPhone.dialCode);
-  const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
   const [prevUserKey, setPrevUserKey] = useState(
-    `${user?.id || ""}|${user?.nama || ""}|${user?.no_hp || ""}`
+    `${user?.id || ""}|${user?.nama || ""}`
   );
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -61,47 +35,75 @@ export default function ProfileForm({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync form fields whenever backend user profile arrives
-  const currentUserKey = `${user?.id || ""}|${user?.nama || ""}|${user?.no_hp || ""}`;
+  // Sync name field whenever backend user profile arrives
+  const currentUserKey = `${user?.id || ""}|${user?.nama || ""}`;
   if (currentUserKey !== prevUserKey) {
     setPrevUserKey(currentUserKey);
-    const parsed = splitPhone(user?.no_hp);
     setNama(user?.nama || "");
-    setDialCode(parsed.dialCode);
-    setPhoneNumber(parsed.localNumber);
   }
 
   const displayEmail = user?.email || "";
+  const displayPhone = user?.no_hp || "-";
   const initial = (nama || displayEmail || "U").charAt(0).toUpperCase();
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
+    const validationError = validatePhotoFile(file);
+    if (validationError) {
       setFeedback({
         type: "error",
-        message: "File must be an image (JPG, PNG, or WebP).",
+        message: validationError,
       });
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
+    try {
+      setUploadingAvatar(true);
+      setFeedback(null);
+      await onAvatarUpload(file);
+      setFeedback({
+        type: "success",
+        message: "Profile photo updated successfully.",
+      });
+    } catch (err) {
       setFeedback({
         type: "error",
-        message: "Maximum image size is 2 MB.",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to upload profile photo.",
       });
-      return;
+    } finally {
+      setUploadingAvatar(false);
     }
+  };
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        onAvatarChange(reader.result);
-        setFeedback(null);
-      }
-    };
-    reader.readAsDataURL(file);
+  const handleRemoveAvatar = async () => {
+    if (!onAvatarRemove || removingAvatar || uploadingAvatar) return;
+    try {
+      setRemovingAvatar(true);
+      setFeedback(null);
+      await onAvatarRemove();
+      setFeedback({
+        type: "success",
+        message: "Profile photo removed.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Failed to remove profile photo.",
+      });
+    } finally {
+      setRemovingAvatar(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -116,19 +118,20 @@ export default function ProfileForm({
       });
       return;
     }
-
-    const digitsOnly = phoneNumber.replace(/[^\d]/g, "");
-    const formattedPhone = digitsOnly ? `${dialCode}${digitsOnly}` : "";
+    if (trimmedName.length > 150) {
+      setFeedback({
+        type: "error",
+        message: "Full name must be 150 characters or fewer.",
+      });
+      return;
+    }
 
     try {
       setSaving(true);
-      await onSaveProfile({
-        nama: trimmedName,
-        no_hp: formattedPhone,
-      });
+      await onSaveProfile({ nama: trimmedName });
       setFeedback({
         type: "success",
-        message: "Profile changes saved successfully.",
+        message: "Full name updated successfully.",
       });
     } catch (err) {
       setFeedback({
@@ -136,7 +139,7 @@ export default function ProfileForm({
         message:
           err instanceof Error
             ? err.message
-            : "Failed to save profile changes.",
+            : "Failed to update full name.",
       });
     } finally {
       setSaving(false);
@@ -161,7 +164,7 @@ export default function ProfileForm({
 
       <form onSubmit={handleSubmit}>
         <div className="space-y-5">
-          {/* 1. Gambar Profil */}
+          {/* 1. Profile Picture */}
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] items-center gap-y-2.5 gap-x-6">
             <label className="text-[13px] font-semibold text-slate-800">
               Profile Picture
@@ -183,14 +186,15 @@ export default function ProfileForm({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept={ALLOWED_UPLOAD_MIME_TYPES.join(",")}
                 onChange={handleFileChange}
                 className="hidden"
               />
               <button
                 type="button"
+                disabled={uploadingAvatar || removingAvatar}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 h-[38px] px-4 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12.5px] font-semibold shadow-2xs transition cursor-pointer"
+                className="inline-flex items-center gap-2 h-[38px] px-4 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12.5px] font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
               >
                 <svg
                   className="w-4 h-4 text-slate-700"
@@ -206,12 +210,23 @@ export default function ProfileForm({
                   <circle cx="8.5" cy="8.5" r="1.5" />
                   <path d="M21 15l-5-5L5 21" />
                 </svg>
-                <span>Change Photo</span>
+                <span>{uploadingAvatar ? "Uploading..." : "Change Photo"}</span>
               </button>
+
+              {avatarPreview && onAvatarRemove && (
+                <button
+                  type="button"
+                  disabled={uploadingAvatar || removingAvatar}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="inline-flex items-center h-[38px] px-3.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-[12.5px] font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  {removingAvatar ? "Removing..." : "Remove"}
+                </button>
+              )}
             </div>
           </div>
 
-          {/* 2. Nama Lengkap */}
+          {/* 2. Full Name */}
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] items-center gap-y-2 gap-x-6">
             <label
               htmlFor="profile-nama"
@@ -223,6 +238,7 @@ export default function ProfileForm({
               ref={nameInputRef}
               id="profile-nama"
               type="text"
+              maxLength={150}
               value={nama}
               onChange={(e) => setNama(e.target.value)}
               placeholder="Enter your full name"
@@ -248,7 +264,7 @@ export default function ProfileForm({
             />
           </div>
 
-          {/* 4. Nomor Telepon */}
+          {/* 4. Phone Number (Read-only) */}
           <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] items-center gap-y-2 gap-x-6">
             <label
               htmlFor="profile-phone"
@@ -256,66 +272,14 @@ export default function ProfileForm({
             >
               Phone Number
             </label>
-            <div className="flex items-center w-full h-[42px] rounded-lg border border-slate-200 bg-white overflow-hidden focus-within:border-[#3366FF] focus-within:ring-2 focus-within:ring-[#3366FF]/15 transition">
-              {/* Country Flag Selector */}
-              <div className="relative flex items-center h-full border-r border-slate-200 bg-white shrink-0">
-                <div className="pointer-events-none flex items-center gap-1.5 pl-3 pr-2">
-                  {/* Flag SVG (Indonesia default) */}
-                  {dialCode === "+62" ? (
-                    <svg
-                      className="w-5 h-3.5 rounded-[2px] border border-slate-200/80 shrink-0"
-                      viewBox="0 0 20 14"
-                      aria-hidden="true"
-                    >
-                      <rect width="20" height="7" fill="#E11D48" />
-                      <rect y="7" width="20" height="7" fill="#FFFFFF" />
-                    </svg>
-                  ) : (
-                    <span className="text-[11px] font-bold text-slate-600">
-                      {COUNTRY_CODES.find((c) => c.code === dialCode)?.country}
-                    </span>
-                  )}
-                  <svg
-                    className="w-3 h-3 text-slate-500"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 9l4-4 4 4" />
-                    <path d="M16 15l-4 4-4-4" />
-                  </svg>
-                </div>
-                <select
-                  aria-label="Country code"
-                  value={dialCode}
-                  onChange={(e) => setDialCode(e.target.value)}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                >
-                  {COUNTRY_CODES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.country} ({c.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Dial Code Prefix + Number Input */}
-              <span className="pl-3 pr-1 text-[13px] text-slate-600 select-none shrink-0">
-                {dialCode}
-              </span>
-              <input
-                id="profile-phone"
-                type="tel"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder=""
-                className="flex-1 h-full pr-3.5 text-[13px] text-slate-800 bg-transparent outline-none"
-              />
-            </div>
+            <input
+              id="profile-phone"
+              type="text"
+              value={displayPhone}
+              readOnly
+              disabled
+              className="w-full h-[42px] px-3.5 rounded-lg border border-slate-200/80 bg-[#F8FAFC] text-[13px] text-slate-400 cursor-not-allowed outline-none"
+            />
           </div>
         </div>
 
@@ -326,7 +290,7 @@ export default function ProfileForm({
         <div className="flex items-center justify-end">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !user}
             className="h-[40px] px-5 rounded-lg bg-[#3366FF] hover:bg-[#2554E6] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer disabled:opacity-60"
           >
             {saving ? "Saving..." : "Save Changes"}
