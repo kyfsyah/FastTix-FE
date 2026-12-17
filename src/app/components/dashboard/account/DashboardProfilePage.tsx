@@ -5,6 +5,7 @@ import Link from "next/link";
 import { authService, User } from "@/lib/auth";
 import { BackendEvent, eventService } from "@/lib/event";
 import { ALLOWED_UPLOAD_MIME_TYPES, validatePhotoFile } from "@/lib/upload";
+import UserAvatar from "../../common/UserAvatar";
 
 function formatRoleLabel(role?: string): string {
   const clean = (role || "user").trim().toLowerCase();
@@ -40,15 +41,26 @@ const ORGANIZER_PERMISSIONS = [
 
 export default function DashboardProfilePage() {
   const [user, setUser] = useState<User | null>(null);
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [pendingAvatarPreview, setPendingAvatarPreview] = useState<string | null>(
+    null
+  );
   const [organizerEvents, setOrganizerEvents] = useState<BackendEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [removingAvatar, setRemovingAvatar] = useState(false);
+  const [deletingAvatar, setDeletingAvatar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingAvatarPreview) {
+        URL.revokeObjectURL(pendingAvatarPreview);
+      }
+    };
+  }, [pendingAvatarPreview]);
 
   const loadProfileData = useCallback(async (forceRefresh = false) => {
     try {
@@ -133,7 +145,6 @@ export default function DashboardProfilePage() {
 
   const isGlobalAdmin = authService.isGlobalAdmin(user);
   const displayName = user?.nama || user?.email?.split("@")[0] || "Account";
-  const initial = displayName.charAt(0).toUpperCase();
   const permissions = isGlobalAdmin ? ADMIN_PERMISSIONS : ORGANIZER_PERMISSIONS;
 
   const organizationSummary = useMemo(() => {
@@ -146,14 +157,23 @@ export default function DashboardProfilePage() {
     };
   }, [organizerEvents]);
 
-  const handleAvatarFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const resetDraftAvatar = () => {
+    setPendingAvatarFile(null);
+    setPendingAvatarPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    if (avatarInputRef.current) {
+      avatarInputRef.current.value = "";
+    }
+  };
+
+  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (avatarInputRef.current) {
       avatarInputRef.current.value = "";
     }
-    if (!file || uploadingAvatar || removingAvatar) return;
+    if (!file || uploadingAvatar || deletingAvatar) return;
 
     setError(null);
     setPhotoNotice(null);
@@ -164,12 +184,41 @@ export default function DashboardProfilePage() {
       return;
     }
 
+    const previewUrl = URL.createObjectURL(file);
+    setPendingAvatarFile(file);
+    setPendingAvatarPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return previewUrl;
+    });
+    setPhotoNotice(
+      `Preview ready (${file.name}). Click Save Photo to upload.`
+    );
+  };
+
+  const handleSaveAvatar = async () => {
+    if (!pendingAvatarFile) return;
+
     try {
       setUploadingAvatar(true);
-      const res = await authService.uploadMyAvatar(file);
-      setUser(res.user);
-      setFailedAvatarUrl(null);
-      setPhotoNotice(res.message || "Profile photo updated successfully.");
+      setError(null);
+      setPhotoNotice(null);
+
+      const hasExisting = Boolean(user?.avatar_url?.trim());
+      const res = await authService.uploadMyAvatar(
+        pendingAvatarFile,
+        hasExisting
+      );
+
+      if (res.user) {
+        setUser(res.user);
+      }
+      resetDraftAvatar();
+      setPhotoNotice(
+        res.message ||
+          (hasExisting
+            ? "Profile photo updated successfully."
+            : "Profile photo uploaded successfully.")
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to upload profile photo."
@@ -180,28 +229,30 @@ export default function DashboardProfilePage() {
   };
 
   const handleRemoveAvatar = async () => {
-    if (uploadingAvatar || removingAvatar) return;
-
-    setError(null);
-    setPhotoNotice(null);
+    if (!user?.avatar_url?.trim() || uploadingAvatar || deletingAvatar) return;
+    if (!window.confirm("Remove your current profile photo?")) {
+      return;
+    }
 
     try {
-      setRemovingAvatar(true);
+      setDeletingAvatar(true);
+      setError(null);
+      setPhotoNotice(null);
+
       const res = await authService.deleteMyAvatar();
-      setUser(res.user);
-      setFailedAvatarUrl(null);
-      setPhotoNotice(res.message || "Profile photo removed.");
+      if (res.user) {
+        setUser(res.user);
+      }
+      resetDraftAvatar();
+      setPhotoNotice(res.message || "Profile photo removed successfully.");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to remove profile photo."
       );
     } finally {
-      setRemovingAvatar(false);
+      setDeletingAvatar(false);
     }
   };
-
-  const avatarUrl = user?.avatar_url?.trim() || null;
-  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <div className="max-w-5xl mx-auto py-2 space-y-6">
@@ -279,19 +330,11 @@ export default function DashboardProfilePage() {
             <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
               <div className="h-20 bg-gradient-to-r from-[#152D9C] to-[#1D63E8]" />
               <div className="px-6 pb-6 -mt-10 text-center">
-                <div className="w-20 h-20 mx-auto rounded-full bg-[#EEF4FF] border-4 border-white shadow-sm text-[#1D63E8] flex items-center justify-center text-2xl font-extrabold overflow-hidden">
-                  {showAvatar && avatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={avatarUrl}
-                      alt={displayName}
-                      onError={() => setFailedAvatarUrl(avatarUrl)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{initial}</span>
-                  )}
-                </div>
+                <UserAvatar
+                  name={displayName}
+                  avatarUrl={pendingAvatarPreview || user.avatar_url}
+                  className="w-20 h-20 mx-auto rounded-full bg-[#EEF4FF] border-4 border-white shadow-sm text-[#1D63E8] flex items-center justify-center text-2xl font-extrabold overflow-hidden"
+                />
 
                 <input
                   ref={avatarInputRef}
@@ -301,39 +344,66 @@ export default function DashboardProfilePage() {
                   className="hidden"
                 />
 
-                <div className="mt-3 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    disabled={uploadingAvatar || removingAvatar}
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    <svg
-                      className="w-3.5 h-3.5 text-slate-500"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect x="3" y="3" width="18" height="18" rx="3" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <path d="M21 15l-5-5L5 21" />
-                    </svg>
-                    <span>{uploadingAvatar ? "Uploading..." : "Change Photo"}</span>
-                  </button>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  {!pendingAvatarFile ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar || deletingAvatar}
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        <svg
+                          className="w-3.5 h-3.5 text-slate-500"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="3" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <path d="M21 15l-5-5L5 21" />
+                        </svg>
+                        <span>
+                          {user.avatar_url?.trim()
+                            ? "Replace Photo"
+                            : "Upload Photo"}
+                        </span>
+                      </button>
 
-                  {avatarUrl && (
-                    <button
-                      type="button"
-                      disabled={uploadingAvatar || removingAvatar}
-                      onClick={() => void handleRemoveAvatar()}
-                      className="inline-flex items-center px-2.5 py-1.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                    >
-                      {removingAvatar ? "Removing..." : "Remove"}
-                    </button>
+                      {user.avatar_url?.trim() && (
+                        <button
+                          type="button"
+                          disabled={uploadingAvatar || deletingAvatar}
+                          onClick={handleRemoveAvatar}
+                          className="inline-flex items-center px-2.5 py-1.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingAvatar ? "Removing..." : "Remove"}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={handleSaveAvatar}
+                        className="inline-flex items-center px-3 py-1.5 rounded-full bg-[#1D63E8] hover:bg-[#152D9C] text-white text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                      >
+                        {uploadingAvatar ? "Saving..." : "Save Photo"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={resetDraftAvatar}
+                        className="inline-flex items-center px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </>
                   )}
                 </div>
 

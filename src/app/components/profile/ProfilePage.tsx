@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { authService, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 import AccountShell from "./AccountShell";
 import ProfileForm from "./ProfileForm";
 
 export default function ProfilePage() {
   const [user, setUser] = useState<User | null>(null);
+  const [draftAvatarPreview, setDraftAvatarPreview] = useState<string | null>(
+    null
+  );
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -32,22 +35,23 @@ export default function ProfilePage() {
     };
 
     syncProfile();
+
+    const handleProfileUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted && customEvent.detail !== undefined) {
+        setUser(customEvent.detail);
+      }
+    };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
+
     return () => {
       isMounted = false;
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, []);
-
-  const avatarPreview = user?.avatar_url?.trim() || null;
-
-  const handleAvatarUpload = async (file: File) => {
-    const res = await authService.uploadMyAvatar(file);
-    setUser(res.user);
-  };
-
-  const handleAvatarRemove = async () => {
-    const res = await authService.deleteMyAvatar();
-    setUser(res.user);
-  };
 
   const handleEditProfile = () => {
     nameInputRef.current?.focus();
@@ -65,14 +69,14 @@ export default function ProfilePage() {
   return (
     <AccountShell
       userOverride={user}
-      avatarOverride={avatarPreview}
+      avatarOverride={draftAvatarPreview ?? undefined}
       onEditProfileClick={handleEditProfile}
     >
       <ProfileForm
         user={user}
-        avatarPreview={avatarPreview}
-        onAvatarUpload={handleAvatarUpload}
-        onAvatarRemove={handleAvatarRemove}
+        avatarPreview={draftAvatarPreview ?? user?.avatar_url ?? null}
+        onDraftAvatarChange={setDraftAvatarPreview}
+        onUserUpdated={setUser}
         onSaveProfile={handleSaveProfile}
         nameInputRef={nameInputRef}
       />

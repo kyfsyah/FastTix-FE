@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Navbar from "@/app/components/common/Navbar";
-import { authService, PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 import ProfileSidebar, { AccountSummary } from "./ProfileSidebar";
 import ProfileTabs from "./ProfileTabs";
 
@@ -46,18 +46,22 @@ export default function AccountShell({
       }
     };
 
+    loadUser();
+
     const handleProfileUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<User>).detail;
-      if (detail && isMounted) {
-        setInternalUser(detail);
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted) {
+        setInternalUser(customEvent.detail ?? authService.getUser());
       }
     };
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
 
-    loadUser();
-    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
     return () => {
       isMounted = false;
-      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, [userOverride]);
 

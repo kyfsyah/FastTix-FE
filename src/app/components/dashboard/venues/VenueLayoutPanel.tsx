@@ -38,9 +38,20 @@ export default function VenueLayoutPanel({
 
     try {
       setUploading(true);
-      const res = await venueService.uploadLayout(venue.id, file);
+      const hasExisting = Boolean(layoutUrl);
+      const res = await venueService.uploadLayout(
+        venue.id,
+        file,
+        hasExisting
+      );
       eventService.clearCache();
-      onUpdated(res.data, res.message || "Venue layout uploaded successfully.");
+      onUpdated(
+        res.data,
+        res.message ||
+          (hasExisting
+            ? "Venue layout replaced successfully."
+            : "Venue layout uploaded successfully.")
+      );
     } catch (err) {
       onError(
         err instanceof Error ? err.message : "Failed to upload venue layout."

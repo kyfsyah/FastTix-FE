@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { User } from "@/lib/auth";
+import React, { useEffect, useRef, useState } from "react";
+import { authService, User } from "@/lib/auth";
 import { ALLOWED_UPLOAD_MIME_TYPES, validatePhotoFile } from "@/lib/upload";
+import UserAvatar from "../common/UserAvatar";
 
 interface ProfileFormProps {
   user: User | null;
   avatarPreview: string | null;
-  onAvatarUpload: (file: File) => Promise<void>;
-  onAvatarRemove?: () => Promise<void>;
+  onDraftAvatarChange: (previewUrl: string | null) => void;
+  onUserUpdated: (user: User) => void;
   onSaveProfile: (payload: { nama: string }) => Promise<void>;
   nameInputRef?: React.RefObject<HTMLInputElement | null>;
 }
@@ -16,8 +17,8 @@ interface ProfileFormProps {
 export default function ProfileForm({
   user,
   avatarPreview,
-  onAvatarUpload,
-  onAvatarRemove,
+  onDraftAvatarChange,
+  onUserUpdated,
   onSaveProfile,
   nameInputRef,
 }: ProfileFormProps) {
@@ -26,8 +27,12 @@ export default function ProfileForm({
     `${user?.id || ""}|${user?.nama || ""}`
   );
   const [saving, setSaving] = useState(false);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [pendingAvatarPreview, setPendingAvatarPreview] = useState<string | null>(
+    null
+  );
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [removingAvatar, setRemovingAvatar] = useState(false);
+  const [deletingAvatar, setDeletingAvatar] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -35,7 +40,15 @@ export default function ProfileForm({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync name field whenever backend user profile arrives
+  useEffect(() => {
+    return () => {
+      if (pendingAvatarPreview) {
+        URL.revokeObjectURL(pendingAvatarPreview);
+      }
+    };
+  }, [pendingAvatarPreview]);
+
+  // Sync form fields whenever backend user profile arrives
   const currentUserKey = `${user?.id || ""}|${user?.nama || ""}`;
   if (currentUserKey !== prevUserKey) {
     setPrevUserKey(currentUserKey);
@@ -44,7 +57,18 @@ export default function ProfileForm({
 
   const displayEmail = user?.email || "";
   const displayPhone = user?.no_hp || "-";
-  const initial = (nama || displayEmail || "U").charAt(0).toUpperCase();
+
+  const clearDraftAvatar = () => {
+    setPendingAvatarFile(null);
+    setPendingAvatarPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    onDraftAvatarChange(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -62,13 +86,40 @@ export default function ProfileForm({
       return;
     }
 
+    const previewUrl = URL.createObjectURL(file);
+    setPendingAvatarFile(file);
+    setPendingAvatarPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return previewUrl;
+    });
+    onDraftAvatarChange(previewUrl);
+    setFeedback(null);
+  };
+
+  const handleSaveAvatar = async () => {
+    if (!pendingAvatarFile) return;
+
     try {
       setUploadingAvatar(true);
       setFeedback(null);
-      await onAvatarUpload(file);
+
+      const hasExisting = Boolean(user?.avatar_url?.trim());
+      const res = await authService.uploadMyAvatar(
+        pendingAvatarFile,
+        hasExisting
+      );
+
+      if (res.user) {
+        onUserUpdated(res.user);
+      }
+      clearDraftAvatar();
       setFeedback({
         type: "success",
-        message: "Profile photo updated successfully.",
+        message:
+          res.message ||
+          (hasExisting
+            ? "Profile photo updated successfully."
+            : "Profile photo uploaded successfully."),
       });
     } catch (err) {
       setFeedback({
@@ -83,15 +134,24 @@ export default function ProfileForm({
     }
   };
 
-  const handleRemoveAvatar = async () => {
-    if (!onAvatarRemove || removingAvatar || uploadingAvatar) return;
+  const handleDeleteAvatar = async () => {
+    if (!user?.avatar_url?.trim()) return;
+    if (!window.confirm("Remove your current profile photo?")) {
+      return;
+    }
+
     try {
-      setRemovingAvatar(true);
+      setDeletingAvatar(true);
       setFeedback(null);
-      await onAvatarRemove();
+
+      const res = await authService.deleteMyAvatar();
+      if (res.user) {
+        onUserUpdated(res.user);
+      }
+      clearDraftAvatar();
       setFeedback({
         type: "success",
-        message: "Profile photo removed.",
+        message: res.message || "Profile photo removed successfully.",
       });
     } catch (err) {
       setFeedback({
@@ -102,7 +162,7 @@ export default function ProfileForm({
             : "Failed to remove profile photo.",
       });
     } finally {
-      setRemovingAvatar(false);
+      setDeletingAvatar(false);
     }
   };
 
@@ -169,19 +229,12 @@ export default function ProfileForm({
             <label className="text-[13px] font-semibold text-slate-800">
               Profile Picture
             </label>
-            <div className="flex items-center gap-4">
-              <div className="w-[58px] h-[58px] rounded-full bg-[#CBD2DC] text-slate-700 flex items-center justify-center text-lg font-medium overflow-hidden shrink-0">
-                {avatarPreview ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={avatarPreview}
-                    alt={nama || "Avatar"}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span>{initial}</span>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <UserAvatar
+                name={nama || displayEmail}
+                avatarUrl={avatarPreview}
+                className="w-[58px] h-[58px] rounded-full bg-[#CBD2DC] text-slate-700 flex items-center justify-center text-lg font-medium overflow-hidden shrink-0"
+              />
 
               <input
                 ref={fileInputRef}
@@ -190,39 +243,70 @@ export default function ProfileForm({
                 onChange={handleFileChange}
                 className="hidden"
               />
-              <button
-                type="button"
-                disabled={uploadingAvatar || removingAvatar}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 h-[38px] px-4 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12.5px] font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
-              >
-                <svg
-                  className="w-4 h-4 text-slate-700"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <rect x="3" y="3" width="18" height="18" rx="3" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="M21 15l-5-5L5 21" />
-                </svg>
-                <span>{uploadingAvatar ? "Uploading..." : "Change Photo"}</span>
-              </button>
+              {!pendingAvatarFile ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar || deletingAvatar}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 h-[38px] px-4 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-[12.5px] font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    <svg
+                      className="w-4 h-4 text-slate-700"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="3" width="18" height="18" rx="3" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <path d="M21 15l-5-5L5 21" />
+                    </svg>
+                    <span>
+                      {user?.avatar_url?.trim() ? "Replace Photo" : "Upload Photo"}
+                    </span>
+                  </button>
 
-              {avatarPreview && onAvatarRemove && (
-                <button
-                  type="button"
-                  disabled={uploadingAvatar || removingAvatar}
-                  onClick={() => void handleRemoveAvatar()}
-                  className="inline-flex items-center h-[38px] px-3.5 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-[12.5px] font-semibold transition cursor-pointer disabled:opacity-50"
-                >
-                  {removingAvatar ? "Removing..." : "Remove"}
-                </button>
+                  {user?.avatar_url?.trim() && (
+                    <button
+                      type="button"
+                      disabled={uploadingAvatar || deletingAvatar}
+                      onClick={handleDeleteAvatar}
+                      className="inline-flex items-center h-[38px] px-4 rounded-full border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-[12.5px] font-semibold transition cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingAvatar ? "Removing..." : "Remove Photo"}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={handleSaveAvatar}
+                    className="inline-flex items-center h-[38px] px-4 rounded-full bg-[#2F66F5] hover:bg-[#1D53DE] text-white text-[12.5px] font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    {uploadingAvatar ? "Saving..." : "Save Photo"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={clearDraftAvatar}
+                    className="inline-flex items-center h-[38px] px-4 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[12.5px] font-semibold transition cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
               )}
+
+              <p className="w-full text-[11px] text-slate-400">
+                {pendingAvatarFile
+                  ? `Previewing "${pendingAvatarFile.name}". Click Save Photo to update your profile.`
+                  : "Supports JPEG, PNG, or WebP (max 5 MB)."}
+              </p>
             </div>
           </div>
 

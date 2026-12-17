@@ -2,7 +2,8 @@
 
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { authService, PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
+import { authService, USER_PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
+import UserAvatar from "../../common/UserAvatar";
 
 interface DashboardNavbarProps {
   isSidebarOpen: boolean;
@@ -33,7 +34,6 @@ function DashboardNavbarInner({
   const router = useRouter();
   const pathname = usePathname() || "/dashboard";
   const [user, setUser] = useState<User | null>(null);
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -60,19 +60,22 @@ function DashboardNavbarInner({
       }
     };
 
+    syncUser();
+
     const handleProfileUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<User>).detail;
-      if (detail && isMounted) {
-        setUser(detail);
+      const customEvent = event as CustomEvent<User | null>;
+      if (isMounted) {
+        setUser(customEvent.detail ?? authService.getUser());
       }
     };
-
-    syncUser();
-    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handleProfileUpdated);
 
     return () => {
       isMounted = false;
-      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
+      window.removeEventListener(
+        USER_PROFILE_UPDATED_EVENT,
+        handleProfileUpdated
+      );
     };
   }, []);
 
@@ -111,9 +114,6 @@ function DashboardNavbarInner({
   const displayName = user?.nama || user?.email?.split("@")[0] || "User";
   const displayEmail = user?.email || "Not signed in";
   const displayRole = user?.role ? user.role.toUpperCase() : "GUEST";
-  const initial = displayName.charAt(0).toUpperCase();
-  const avatarUrl = user?.avatar_url?.trim() || null;
-  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
   const pageTitle =
     ROUTE_TITLES[pathname] ||
     (/^\/dashboard\/users\/\d+\/edit$/.test(pathname)
@@ -182,22 +182,11 @@ function DashboardNavbarInner({
             aria-expanded={isDropdownOpen}
             aria-haspopup="menu"
           >
-            <span
+            <UserAvatar
+              name={displayName}
+              avatarUrl={user?.avatar_url}
               className="w-7 h-7 rounded-full bg-[#F59E0B] text-slate-950 inline-flex items-center justify-center text-xs font-extrabold shrink-0 overflow-hidden"
-              aria-hidden="true"
-            >
-              {showAvatar && avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarUrl}
-                  alt={displayName}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                initial
-              )}
-            </span>
+            />
             <span className="hidden sm:inline text-[13px] font-semibold leading-none max-w-[140px] truncate">
               {displayName}
             </span>
@@ -224,18 +213,25 @@ function DashboardNavbarInner({
               aria-labelledby="dashboardProfileDropdown"
             >
               {/* User Summary Header */}
-              <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[13px] font-bold text-slate-900 truncate">
-                    {displayName}
+              <div className="px-3 py-2.5 border-b border-slate-100 mb-1 flex items-center gap-2.5">
+                <UserAvatar
+                  name={displayName}
+                  avatarUrl={user?.avatar_url}
+                  className="w-9 h-9 rounded-full bg-[#152D9C] text-white flex items-center justify-center font-extrabold text-xs shrink-0 border border-slate-200 overflow-hidden"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[13px] font-bold text-slate-900 truncate">
+                      {displayName}
+                    </p>
+                    <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#1D63E8] shrink-0">
+                      {displayRole}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-500 truncate mt-0.5">
+                    {displayEmail}
                   </p>
-                  <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-[#EEF4FF] text-[#1D63E8] shrink-0">
-                    {displayRole}
-                  </span>
                 </div>
-                <p className="text-[11.5px] text-slate-500 truncate mt-0.5">
-                  {displayEmail}
-                </p>
               </div>
 
               <button

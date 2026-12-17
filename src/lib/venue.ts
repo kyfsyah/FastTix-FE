@@ -248,7 +248,8 @@ export const venueService = {
 
   async uploadLayout(
     venueId: number | string,
-    file: File
+    file: File,
+    replace = false
   ): Promise<{ message: string; data: Venue }> {
     const validationError = validatePhotoFile(file);
     if (validationError) {
@@ -261,7 +262,7 @@ export const venueService = {
     const res = await authService.authFetch(
       `${API_BASE_URL}/venues/${venueId}/layout`,
       {
-        method: "POST",
+        method: replace ? "PUT" : "POST",
         body: formData,
       }
     );

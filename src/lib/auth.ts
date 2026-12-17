@@ -1,6 +1,7 @@
 import { validatePhotoFile } from "./photoValidation";
 
-export const PROFILE_UPDATED_EVENT = "fasttix:profile-updated";
+export const USER_PROFILE_UPDATED_EVENT = "fasttix:user-updated";
+export const PROFILE_UPDATED_EVENT = USER_PROFILE_UPDATED_EVENT;
 
 export interface User {
   id: number;
@@ -157,6 +158,7 @@ export const authService = {
       }
       if (data.user) {
         localStorage.setItem("user_profile", JSON.stringify(data.user));
+        // Login query does not select avatar_url; force getProfile() to fetch full profile.
         cachedProfileResponse = null;
       }
     }
@@ -306,15 +308,18 @@ export const authService = {
           throw new Error(errorMsg);
         }
 
-        if (typeof window !== "undefined" && data.user) {
-          localStorage.setItem("user_profile", JSON.stringify(data.user));
-        }
-
         const profileResp = data as ProfileResponse;
-        cachedProfileResponse = {
-          data: profileResp,
-          timestamp: Date.now(),
-        };
+        if (profileResp.user) {
+          profileResp.user = this.syncStoredUser(
+            profileResp.user,
+            profileResp.message || "OK"
+          );
+        } else {
+          cachedProfileResponse = {
+            data: profileResp,
+            timestamp: Date.now(),
+          };
+        }
         return profileResp;
       } finally {
         inflightProfilePromise = null;
@@ -333,6 +338,9 @@ export const authService = {
       localStorage.removeItem("user_profile");
       deleteCookie("access_token");
       deleteCookie("refresh_token");
+      window.dispatchEvent(
+        new CustomEvent(USER_PROFILE_UPDATED_EVENT, { detail: null })
+      );
       try {
         const prefixes = [
           "fasttix_events_cache_",
@@ -484,22 +492,29 @@ export const authService = {
     return data as ResetPasswordResponse;
   },
 
-  syncStoredUser(user: User, message = "OK"): void {
+  syncStoredUser(user: User, message = "OK"): User {
+    const normalized: User = {
+      ...user,
+      avatar_url: user.avatar_url ? user.avatar_url : null,
+    };
     if (typeof window !== "undefined") {
       try {
-        localStorage.setItem("user_profile", JSON.stringify(user));
-        localStorage.removeItem(`fasttix_avatar_${user.id}`);
+        localStorage.setItem("user_profile", JSON.stringify(normalized));
+        localStorage.removeItem(`fasttix_avatar_${normalized.id}`);
       } catch {
         // Ignore storage errors
       }
       cachedProfileResponse = {
-        data: { message, user },
+        data: { message, user: normalized },
         timestamp: Date.now(),
       };
       window.dispatchEvent(
-        new CustomEvent<User>(PROFILE_UPDATED_EVENT, { detail: user })
+        new CustomEvent<User | null>(USER_PROFILE_UPDATED_EVENT, {
+          detail: normalized,
+        })
       );
     }
+    return normalized;
   },
 
   async parseProfileMutationResponse(
@@ -515,7 +530,10 @@ export const authService = {
     }
 
     const profileResp = data as ProfileResponse;
-    this.syncStoredUser(profileResp.user, profileResp.message);
+    profileResp.user = this.syncStoredUser(
+      profileResp.user,
+      profileResp.message || "OK"
+    );
     return profileResp;
   },
 
@@ -548,7 +566,10 @@ export const authService = {
     );
   },
 
-  async uploadMyAvatar(file: File): Promise<ProfileResponse> {
+  async uploadMyAvatar(
+    file: File,
+    replace = false
+  ): Promise<ProfileResponse> {
     if (!this.getToken()) {
       this.clearSession();
       throw new Error(
@@ -565,7 +586,7 @@ export const authService = {
     formData.append("file", file);
 
     const res = await this.authFetch(`${API_BASE_URL}/profile/avatar`, {
-      method: "POST",
+      method: replace ? "PUT" : "POST",
       body: formData,
     });
 
