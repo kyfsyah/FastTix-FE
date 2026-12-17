@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { authService, User } from "@/lib/auth";
+import { authService, PROFILE_UPDATED_EVENT, User } from "@/lib/auth";
 
 interface DashboardNavbarProps {
   isSidebarOpen: boolean;
@@ -33,6 +33,7 @@ function DashboardNavbarInner({
   const router = useRouter();
   const pathname = usePathname() || "/dashboard";
   const [user, setUser] = useState<User | null>(null);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -59,10 +60,19 @@ function DashboardNavbarInner({
       }
     };
 
+    const handleProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<User>).detail;
+      if (detail && isMounted) {
+        setUser(detail);
+      }
+    };
+
     syncUser();
+    window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
 
     return () => {
       isMounted = false;
+      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdated);
     };
   }, []);
 
@@ -102,6 +112,8 @@ function DashboardNavbarInner({
   const displayEmail = user?.email || "Not signed in";
   const displayRole = user?.role ? user.role.toUpperCase() : "GUEST";
   const initial = displayName.charAt(0).toUpperCase();
+  const avatarUrl = user?.avatar_url?.trim() || null;
+  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
   const pageTitle =
     ROUTE_TITLES[pathname] ||
     (/^\/dashboard\/users\/\d+\/edit$/.test(pathname)
@@ -171,10 +183,20 @@ function DashboardNavbarInner({
             aria-haspopup="menu"
           >
             <span
-              className="w-7 h-7 rounded-full bg-[#F59E0B] text-slate-950 inline-flex items-center justify-center text-xs font-extrabold shrink-0"
+              className="w-7 h-7 rounded-full bg-[#F59E0B] text-slate-950 inline-flex items-center justify-center text-xs font-extrabold shrink-0 overflow-hidden"
               aria-hidden="true"
             >
-              {initial}
+              {showAvatar && avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={displayName}
+                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                initial
+              )}
             </span>
             <span className="hidden sm:inline text-[13px] font-semibold leading-none max-w-[140px] truncate">
               {displayName}
