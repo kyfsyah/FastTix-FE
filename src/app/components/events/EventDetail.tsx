@@ -494,6 +494,7 @@ export default function EventDetail({ eventId }: EventDetailProps) {
                   address={backendEvent.venue.alamat || ""}
                   city={backendEvent.venue.kota || ""}
                   province={backendEvent.venue.provinsi || ""}
+                  layoutImageUrl={backendEvent.venue.layout_image_url || null}
                 />
               </div>
             )}
