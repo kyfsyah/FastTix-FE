@@ -185,6 +185,41 @@ export interface CreateOrderPayload {
   items: CreateOrderItemPayload[];
 }
 
+export interface CreateOfflineOrderPayload {
+  event_id: number;
+  nama_pemesan: string;
+  email_pemesan: string;
+  no_hp: string;
+  metode_pembayaran: "cash" | "transfer";
+  items: CreateOrderItemPayload[];
+}
+
+export interface OfflineOrderResponse {
+  message: string;
+  data?: Order;
+  payment?: OrderPaymentSummary;
+}
+
+export interface ConfirmOfflinePaymentData {
+  order_id: number;
+  status: string;
+  payment_status: string;
+  total_tiket: number;
+}
+
+export interface ConfirmOfflinePaymentResult {
+  message: string;
+  data?: ConfirmOfflinePaymentData;
+}
+
+export interface GetOrganizerOfflineOrdersParams {
+  page?: number;
+  limit?: number;
+  status?: string;
+  eventId?: number;
+  q?: string;
+}
+
 export interface OrderPaginationMeta {
   page: number;
   limit: number;
@@ -371,5 +406,112 @@ export const orderService = {
     }
 
     return data.data as CustomerTicket;
+  },
+
+  async getOrganizerOfflineOrders(
+    params?: GetOrganizerOfflineOrdersParams
+  ): Promise<OrderListResponse> {
+    const query = new URLSearchParams();
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.status) query.set("status", params.status);
+    if (params?.eventId) query.set("event_id", String(params.eventId));
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+
+    const suffix = query.toString();
+    const url = suffix
+      ? `${API_BASE_URL}/organizer/orders?${suffix}`
+      : `${API_BASE_URL}/organizer/orders`;
+
+    const res = await authService.authFetch(url, {
+      cache: "no-store",
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new OrderApiError(
+        data.message || "Gagal mengambil daftar order offline",
+        res.status
+      );
+    }
+
+    return {
+      message: data.message || "",
+      data: Array.isArray(data.data) ? (data.data as Order[]) : [],
+      pagination: data.pagination || {
+        page: params?.page || 1,
+        limit: params?.limit || 20,
+        total: 0,
+        total_pages: 0,
+      },
+    };
+  },
+
+  async getOrganizerOfflineOrderById(orderId: number | string): Promise<Order> {
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/organizer/orders/${orderId}`,
+      {
+        cache: "no-store",
+      }
+    );
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.data) {
+      throw new OrderApiError(
+        data.message || "Gagal mengambil detail order offline",
+        res.status
+      );
+    }
+
+    return data.data as Order;
+  },
+
+  async createOfflineOrder(
+    payload: CreateOfflineOrderPayload
+  ): Promise<OfflineOrderResponse> {
+    const res = await authService.authFetch(`${API_BASE_URL}/organizer/orders`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new OrderApiError(
+        data.message || "Gagal membuat order offline",
+        res.status
+      );
+    }
+
+    return data as OfflineOrderResponse;
+  },
+
+  async confirmOfflineOrderPayment(
+    orderId: number | string,
+    notes?: string
+  ): Promise<ConfirmOfflinePaymentResult> {
+    const trimmedNotes = notes?.trim() || "";
+    const res = await authService.authFetch(
+      `${API_BASE_URL}/organizer/orders/${orderId}/confirm-payment`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(trimmedNotes ? { notes: trimmedNotes } : {}),
+      }
+    );
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new OrderApiError(
+        data.message || "Gagal mengonfirmasi pembayaran offline",
+        res.status
+      );
+    }
+
+    return data as ConfirmOfflinePaymentResult;
   },
 };

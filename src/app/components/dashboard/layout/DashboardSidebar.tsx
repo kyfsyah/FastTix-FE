@@ -92,6 +92,26 @@ const NAV_SECTIONS: SidebarNavSection[] = [
           </svg>
         ),
       },
+      {
+        label: "Offline Orders",
+        href: "/dashboard/offline-orders",
+        icon: (
+          <svg
+            className="w-[18px] h-[18px]"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 7h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" />
+            <path d="M16 3H8l-2 4h12l-2-4Z" />
+            <path d="M9 12h6" />
+          </svg>
+        ),
+      },
     ],
   },
   {
